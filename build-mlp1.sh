@@ -1230,11 +1230,19 @@ build_easyrpg_core() {
         "-DOPUS_LIBRARY=$deps_prefix/lib/libopus.a"
         "-DSPEEXDSP_INCLUDE_DIR=$deps_prefix/include"
         "-DSPEEXDSP_LIBRARY=$deps_prefix/lib/libspeexdsp.a"
+        "-DICU_ROOT=$deps_prefix"
+        "-DICU_INCLUDE_DIR=$deps_prefix/include"
+        "-DICU_I18N_LIBRARY=$deps_prefix/lib/libicui18n.a"
+        "-DICU_I18N_LIBRARY_RELEASE=$deps_prefix/lib/libicui18n.a"
+        "-DICU_UC_LIBRARY=$deps_prefix/lib/libicuuc.a"
+        "-DICU_UC_LIBRARY_RELEASE=$deps_prefix/lib/libicuuc.a"
+        "-DICU_DATA_LIBRARY=$deps_prefix/lib/libicudata.a"
+        "-DICU_DATA_LIBRARY_RELEASE=$deps_prefix/lib/libicudata.a"
         ${toolchain_args[@]+"${toolchain_args[@]}"}
     )
 
     prepare_locked_core easyrpg || return 1
-    for dependency in fmt inih liblcf pixman ogg vorbis opus opusfile mpg123 speexdsp; do
+    for dependency in fmt inih liblcf pixman ogg vorbis opus opusfile mpg123 speexdsp icu; do
         prepare_locked_dependency easyrpg "$dependency" "$deps_src/$dependency" || return 1
     done
 
@@ -1325,12 +1333,158 @@ build_easyrpg_core() {
             -o "$deps_build/resample.o" || exit 1
         "$(cross_ar)" rcs "$deps_prefix/lib/libspeexdsp.a" "$deps_build/resample.o" || exit 1
 
+        # Build stripped static ICU 73.2 using the host ICU 73.2 tools already
+        # bundled in the toolchain (which has no host gcc, so synthesize
+        # icu-cross with symlinks to /opt/mlp1-toolchain/{bin,sbin,lib}).
+        local cross_root="${CROSS_ROOT:-/opt/mlp1-toolchain}"
+        local icu_cross="$deps_build/icu-cross"
+        local icu_build="$deps_build/icu"
+        local icu_filter="$deps_build/icu-filter.json"
+        local icu_tool
+        mkdir -p "$icu_cross/config" "$icu_cross/bin" "$icu_build" || exit 1
+        ln -sfn "$cross_root/lib" "$icu_cross/lib" || exit 1
+        for icu_tool in "$cross_root/bin"/* "$cross_root/sbin"/*; do
+            [[ -e "$icu_tool" ]] || continue
+            ln -sfn "$icu_tool" "$icu_cross/bin/$(basename "$icu_tool")" || exit 1
+        done
+        cat >"$icu_cross/config/icucross.inc" <<'EOF'
+CURR_FULL_DIR?=$(shell pwd | sed 's/ /\\ /g')
+EOF
+        cat >"$icu_cross/config/icucross.mk" <<'EOF'
+CROSS_ICU_VERSION=73.2
+TOOLEXEEXT=
+TOOLBINDIR=$(cross_buildroot)/bin
+TOOLLIBDIR=$(cross_buildroot)/lib
+INVOKE=LD_LIBRARY_PATH=$(TOOLLIBDIR):$(cross_buildroot)/stubdata:$(cross_buildroot)/tools/ctestfw:$$LD_LIBRARY_PATH
+PKGDATA_INVOKE=LD_LIBRARY_PATH=$(cross_buildroot)/stubdata:$(cross_buildroot)/tools/ctestfw:$(TOOLLIBDIR):$$LD_LIBRARY_PATH
+EOF
+        cat >"$icu_filter" <<'EOF'
+{
+  "strategy": "subtractive",
+  "featureFilters": {
+    "ulayout": "exclude",
+    "uemoji": "exclude",
+    "confusables": "exclude",
+    "brkitr_rules": "exclude",
+    "brkitr_lstm": "exclude",
+    "brkitr_adaboost": "exclude",
+    "stringprep": "exclude",
+    "brkitr_dictionaries": "exclude",
+    "coll_ucadata": "exclude",
+    "unames": "exclude",
+    "misc": "exclude",
+    "curr_supplemental": "exclude",
+    "zone_supplemental": "exclude",
+    "translit": "exclude",
+    "locales_tree": "exclude",
+    "curr_tree": "exclude",
+    "lang_tree": "exclude",
+    "region_tree": "exclude",
+    "zone_tree": "exclude",
+    "unit_tree": "exclude",
+    "coll_tree": "exclude",
+    "brkitr_tree": "exclude",
+    "rbnf_tree": "exclude",
+    "cnvalias": "include",
+    "normalization": "include",
+    "conversion_mappings": {
+      "includelist": [
+        "euc-jp-2007",
+        "gb18030",
+        "ibm-1089_P100-1995",
+        "ibm-1250_P100-1995",
+        "ibm-1251_P100-1995",
+        "ibm-1252_P100-2000",
+        "ibm-1253_P100-1995",
+        "ibm-1254_P100-1995",
+        "ibm-1255_P100-1995",
+        "ibm-1256_P110-1997",
+        "ibm-1257_P100-1995",
+        "ibm-1258_P100-1997",
+        "ibm-1386_P100-2001",
+        "ibm-5012_P100-1999",
+        "ibm-5346_P100-1998",
+        "ibm-5347_P100-1998",
+        "ibm-5348_P100-1997",
+        "ibm-5349_P100-1998",
+        "ibm-5350_P100-1998",
+        "ibm-5351_P100-1998",
+        "ibm-5352_P100-1998",
+        "ibm-5353_P100-1998",
+        "ibm-5354_P100-1998",
+        "ibm-813_P100-1995",
+        "ibm-874_P100-1995",
+        "ibm-878_P100-1996",
+        "ibm-9005_X110-2007",
+        "ibm-912_P100-1995",
+        "ibm-913_P100-2000",
+        "ibm-914_P100-1995",
+        "ibm-915_P100-1995",
+        "ibm-916_P100-1995",
+        "ibm-920_P100-1995",
+        "ibm-921_P100-1995",
+        "ibm-923_P100-1998",
+        "ibm-943_P130-1999",
+        "ibm-943_P15A-2003",
+        "ibm-9447_P100-2002",
+        "ibm-9448_X100-2005",
+        "ibm-9449_P100-2002",
+        "ibm-949_P110-1999",
+        "ibm-949_P11A-1999",
+        "ibm-950_P110-1999",
+        "ibm-970_P110_P110-2006_U2",
+        "iso-8859_10-1998",
+        "iso-8859_11-2001",
+        "iso-8859_14-1998",
+        "windows-874-2000",
+        "windows-936-2000",
+        "windows-949-2000",
+        "windows-950-2000"
+      ]
+    }
+  }
+}
+EOF
+        (
+            cd "$icu_build" || exit 1
+            CC="$(cross_cc)" \
+            CXX="$(cross_cxx)" \
+            AR="$(cross_ar)" \
+            RANLIB="$(cross_ranlib)" \
+            CFLAGS="-O2 -fPIC" \
+            CXXFLAGS="-O2 -fPIC" \
+            ICU_DATA_FILTER_FILE="$icu_filter" \
+            "$deps_src/icu/icu4c/source/configure" \
+                --build="$(sh "$deps_src/icu/icu4c/source/config.guess")" \
+                --host="$(cross_prefix)" \
+                --with-cross-build="$icu_cross" \
+                --prefix="$deps_prefix" \
+                --enable-static \
+                --disable-shared \
+                --with-data-packaging=static \
+                --disable-extras \
+                --disable-samples \
+                --disable-tests \
+                --disable-icuio \
+                --disable-layoutex \
+                --disable-dyload \
+                --disable-tools || exit 1
+            LD_LIBRARY_PATH="$cross_root/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+                make -j"$JOBS" || exit 1
+            LD_LIBRARY_PATH="$cross_root/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+                make install || exit 1
+            if [[ ! -f "$deps_prefix/lib/libicudata.a" ]] || [[ "$(wc -c < "$deps_prefix/lib/libicudata.a")" -lt 100000 ]]; then
+                echo "libicudata.a looks like stubdata instead of packaged ICU data" >&2
+                exit 1
+            fi
+        ) || exit 1
+
         CC="$(cross_cc)" CXX="$(cross_cxx)" cmake "${cmake_args[@]}" || exit 1
         cmake --build build --target easyrpg_libretro --config Release -- -j"$JOBS" || exit 1
 
         local dynamic symbols symbol
         dynamic="$("${READELF:-$(cross_prefix)-readelf}" -d build/easyrpg_libretro.so)" || exit 1
-        if grep -E 'Shared library: \[lib(inih|INIReader|fmt|pixman-1|ogg|vorbis|vorbisfile|opus|opusfile|mpg123|speexdsp)\.|\((RPATH|RUNPATH)\)' <<<"$dynamic" >&2; then
+        if grep -E 'Shared library: \[lib(inih|INIReader|fmt|pixman-1|ogg|vorbis|vorbisfile|opus|opusfile|mpg123|speexdsp|icui18n|icuuc|icudata)\.|\((RPATH|RUNPATH)\)' <<<"$dynamic" >&2; then
             echo "easyrpg_libretro.so links a shared copy of a bundled library, or carries an RPATH" >&2
             exit 1
         fi
