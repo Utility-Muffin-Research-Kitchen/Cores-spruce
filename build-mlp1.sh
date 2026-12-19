@@ -1282,16 +1282,21 @@ build_easyrpg_core() {
             -Dtimers=false || exit 1
         ninja -C "$deps_build/pixman" -j"$JOBS" install || exit 1
 
+        # ogg 1.3.5, vorbis 1.3.7 and opus 1.4 declare cmake_minimum_required
+        # below 3.5, which CMake 4+ rejects without an explicit policy floor.
         build_static_cmake_dependency "$deps_src/ogg" "$deps_build/ogg" "$deps_prefix" \
+            -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
             -DINSTALL_DOCS=OFF \
             -DINSTALL_PKG_CONFIG_MODULE=OFF \
             -DBUILD_TESTING=OFF || exit 1
         # libvorbis finds Ogg through its own module, not Ogg's package config.
         build_static_cmake_dependency "$deps_src/vorbis" "$deps_build/vorbis" "$deps_prefix" \
+            -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
             "-DOGG_INCLUDE_DIR=$deps_prefix/include" \
             "-DOGG_LIBRARY=$deps_prefix/lib/libogg.a" \
             -DBUILD_TESTING=OFF || exit 1
         build_static_cmake_dependency "$deps_src/opus" "$deps_build/opus" "$deps_prefix" \
+            -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
             -DOPUS_BUILD_PROGRAMS=OFF \
             -DOPUS_BUILD_TESTING=OFF \
             -DOPUS_INSTALL_PKG_CONFIG_MODULE=OFF || exit 1
@@ -1338,31 +1343,21 @@ build_easyrpg_core() {
             -o "$deps_build/resample.o" || exit 1
         "$(cross_ar)" rcs "$deps_prefix/lib/libspeexdsp.a" "$deps_build/resample.o" || exit 1
 
-        # Build stripped static ICU 73.2 using the host ICU 73.2 tools already
-        # bundled in the toolchain (which has no host gcc, so synthesize
-        # icu-cross with symlinks to ${TOOLCHAIN_DIR}/{bin,sbin,lib}).
+        # Build stripped static ICU 73.2. Prefer building native ICU tools
+        # from the same pinned source with the host compiler; fall back to
+        # prebuilt ICU tools from the image only when host gcc/g++ are absent
+        # (the old mlp1-toolchain image had no host compiler).
         local cross_root="${CROSS_ROOT:-${TOOLCHAIN_DIR:-/opt/xylem-toolchain}}"
         local icu_cross="$deps_build/icu-cross"
         local icu_build="$deps_build/icu"
         local icu_filter="$deps_build/icu-filter.json"
+        local host_cc="/usr/bin/gcc"
+        local host_cxx="/usr/bin/g++"
         local icu_tool
-        mkdir -p "$icu_cross/config" "$icu_cross/bin" "$icu_build" || exit 1
-        ln -sfn "$cross_root/lib" "$icu_cross/lib" || exit 1
-        for icu_tool in "$cross_root/bin"/* "$cross_root/sbin"/*; do
-            [[ -e "$icu_tool" ]] || continue
-            ln -sfn "$icu_tool" "$icu_cross/bin/$(basename "$icu_tool")" || exit 1
-        done
-        cat >"$icu_cross/config/icucross.inc" <<'EOF'
-CURR_FULL_DIR?=$(shell pwd | sed 's/ /\\ /g')
-EOF
-        cat >"$icu_cross/config/icucross.mk" <<'EOF'
-CROSS_ICU_VERSION=73.2
-TOOLEXEEXT=
-TOOLBINDIR=$(cross_buildroot)/bin
-TOOLLIBDIR=$(cross_buildroot)/lib
-INVOKE=LD_LIBRARY_PATH=$(TOOLLIBDIR):$(cross_buildroot)/stubdata:$(cross_buildroot)/tools/ctestfw:$$LD_LIBRARY_PATH
-PKGDATA_INVOKE=LD_LIBRARY_PATH=$(cross_buildroot)/stubdata:$(cross_buildroot)/tools/ctestfw:$(TOOLLIBDIR):$$LD_LIBRARY_PATH
-EOF
+        local -a icu_make_env=()
+        local -a missing_host_compilers=()
+        rm -rf "$icu_cross" "$icu_build" || exit 1
+        mkdir -p "$icu_cross" "$icu_build" || exit 1
         cat >"$icu_filter" <<'EOF'
 {
   "strategy": "subtractive",
@@ -1450,6 +1445,59 @@ EOF
   }
 }
 EOF
+        [[ -x "$host_cc" ]] || missing_host_compilers+=("$host_cc")
+        [[ -x "$host_cxx" ]] || missing_host_compilers+=("$host_cxx")
+        if [[ ${#missing_host_compilers[@]} -eq 0 ]]; then
+            (
+                cd "$icu_cross" || exit 1
+                env -i \
+                    PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+                    HOME="${HOME:-/tmp}" \
+                    TMPDIR="${TMPDIR:-/tmp}" \
+                    PYTHONUTF8=1 \
+                    CC="$host_cc" \
+                    CXX="$host_cxx" \
+                    CFLAGS="-O2" \
+                    CXXFLAGS="-O2" \
+                    ICU_DATA_FILTER_FILE="$icu_filter" \
+                    "$deps_src/icu/icu4c/source/configure" \
+                        --disable-extras \
+                        --disable-samples \
+                        --disable-tests \
+                        --disable-icuio \
+                        --disable-layoutex \
+                        --disable-dyload || exit 1
+                env -i \
+                    PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+                    HOME="${HOME:-/tmp}" \
+                    TMPDIR="${TMPDIR:-/tmp}" \
+                    PYTHONUTF8=1 \
+                    make -j"$JOBS" || exit 1
+            ) || exit 1
+        elif [[ -x "$cross_root/bin/pkgdata" && -x "$cross_root/bin/genrb" ]] \
+            && [[ -x "$cross_root/sbin/icupkg" || -x "$cross_root/bin/icupkg" ]]; then
+            mkdir -p "$icu_cross/config" "$icu_cross/bin" || exit 1
+            ln -sfn "$cross_root/lib" "$icu_cross/lib" || exit 1
+            for icu_tool in "$cross_root/bin"/* "$cross_root/sbin"/*; do
+                [[ -e "$icu_tool" ]] || continue
+                ln -sfn "$icu_tool" "$icu_cross/bin/$(basename "$icu_tool")" || exit 1
+            done
+            cat >"$icu_cross/config/icucross.inc" <<'EOF'
+CURR_FULL_DIR?=$(shell pwd | sed 's/ /\\ /g')
+EOF
+            cat >"$icu_cross/config/icucross.mk" <<'EOF'
+CROSS_ICU_VERSION=73.2
+TOOLEXEEXT=
+TOOLBINDIR=$(cross_buildroot)/bin
+TOOLLIBDIR=$(cross_buildroot)/lib
+INVOKE=LD_LIBRARY_PATH=$(TOOLLIBDIR):$(cross_buildroot)/stubdata:$(cross_buildroot)/tools/ctestfw:$$LD_LIBRARY_PATH
+PKGDATA_INVOKE=LD_LIBRARY_PATH=$(cross_buildroot)/stubdata:$(cross_buildroot)/tools/ctestfw:$(TOOLLIBDIR):$$LD_LIBRARY_PATH
+EOF
+            icu_make_env=(LD_LIBRARY_PATH="$cross_root/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}")
+        else
+            echo "easyrpg ICU cross-build requires host C/C++ compilers (missing: ${missing_host_compilers[*]}) and no prebuilt ICU tools exist in $cross_root" >&2
+            exit 1
+        fi
         (
             cd "$icu_build" || exit 1
             CC="$(cross_cc)" \
@@ -1474,10 +1522,8 @@ EOF
                 --disable-layoutex \
                 --disable-dyload \
                 --disable-tools || exit 1
-            LD_LIBRARY_PATH="$cross_root/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
-                make -j"$JOBS" || exit 1
-            LD_LIBRARY_PATH="$cross_root/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
-                make install || exit 1
+            env ${icu_make_env[@]+"${icu_make_env[@]}"} make -j"$JOBS" || exit 1
+            env ${icu_make_env[@]+"${icu_make_env[@]}"} make install || exit 1
             if [[ ! -f "$deps_prefix/lib/libicudata.a" ]] || [[ "$(wc -c < "$deps_prefix/lib/libicudata.a")" -lt 100000 ]]; then
                 echo "libicudata.a looks like stubdata instead of packaged ICU data" >&2
                 exit 1
