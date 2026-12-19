@@ -719,7 +719,7 @@ if [[ "${IN_MLP1_CONTAINER:-0}" != "1" ]]; then
         -e MLP1_CACHE_ONLY="$MLP1_CACHE_ONLY"
         -e CORE_INFO_PROBE_PATH=/workspace/output/mlp1/tools/mlp1-core-info-probe
         -e CORE_INFO_PROBE_LIBRARY_DIR=/workspace/output/mlp1/tools/lib
-        -e JOBS="${JOBS:-}"
+        -e JOBS="${JOBS:-}" -e MAME_JOBS="${MAME_JOBS:-}"
         -e MLP1_BUILD_PROFILE="$MLP1_BUILD_PROFILE"
         -v "$REPO_ROOT":/workspace
         -v "$OUTPUT_DIR":/workspace/output/mlp1
@@ -1713,14 +1713,31 @@ build_mame_core() {
     local make_bin
     local mame_jobs="$JOBS"
     make_bin="$(make_tool)"
-    if ((mame_jobs > 4)); then
-        mame_jobs=4
+    # MAME_JOBS raises the limit on a machine with the memory for it.
+    if ((mame_jobs > ${MAME_JOBS:-4})); then
+        mame_jobs="${MAME_JOBS:-4}"
     fi
 
     fetch_libretro_super_core mame unix || return 1
 
     (
         cd "$src_dir" || exit 1
+        # MAME's makefiles and genie take the machine they run on, as uname
+        # names it, for the one they build for: on an x86-64 host the ARM
+        # compiler gets -m64. So uname answers here as it does on an ARM host.
+        uname_dir="$(mktemp -d)" || exit 1
+        trap 'rm -rf "$uname_dir"' EXIT
+        cat >"$uname_dir/uname" <<'UNAME' || exit 1
+#!/bin/sh
+case "$1" in
+-m) echo aarch64 ;;
+-p) echo unknown ;;
+-mps) echo "Linux aarch64 unknown" ;;
+*) exec /usr/bin/uname "$@" ;;
+esac
+UNAME
+        chmod 755 "$uname_dir/uname" || exit 1
+        PATH="$uname_dir:$PATH"
         "$make_bin" -f Makefile.libretro platform=unix \
             CC="$(cross_cc)" \
             CXX="$(cross_cxx)" \
@@ -1730,6 +1747,14 @@ build_mame_core() {
             OVERRIDE_CXX="$(cross_cxx)" \
             OVERRIDE_AR="$(cross_ar)" \
             clean || exit 1
+        # genie writes MAME's makefiles, so it runs here, not on the device. Built
+        # with the cross compiler it needs the device's glibc, which the image's
+        # own system may not have. The old toolchain image has no host gcc, and a
+        # glibc new enough to run the cross-built one.
+        if [[ -x /usr/bin/gcc ]]; then
+            "$make_bin" -C 3rdparty/genie/build/gmake.linux -f genie.make \
+                CC=/usr/bin/gcc CXX=/usr/bin/gcc AR=/usr/bin/ar ARCH= || exit 1
+        fi
         "$make_bin" -f Makefile.libretro platform=unix -j"$mame_jobs" \
             CC="$(cross_cc)" \
             CXX="$(cross_cxx)" \
