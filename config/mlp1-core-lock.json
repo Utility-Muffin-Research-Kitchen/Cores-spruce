@@ -11,8 +11,7 @@
     "fbalpha2012": {"url": "https://github.com/libretro/fbalpha2012.git", "commit": "0ce31536bef3162fe7e69ff5f555334ec4913cef", "checkout": "libretro-super/libretro-fbalpha2012", "recipe": "generic-libretro-super-v1"},
     "fbneo": {"url": "https://github.com/libretro/FBNeo.git", "commit": "0c708e01eb52467a06ea8e7bd881dae2564ca06d", "checkout": "libretro-super/libretro-fbneo", "recipe": "generic-libretro-super-v1"},
     "fceumm": {"url": "https://github.com/libretro/libretro-fceumm.git", "commit": "236ccdfc911e84c60fea6b9d0699c2d440a8de14", "checkout": "libretro-super/libretro-fceumm", "recipe": "generic-libretro-super-v1"},
-    "flycast": {"url": "https://github.com/flyinghead/flycast", "commit": "c3763d8fc4208dd6f8f0bc456383543b8406a8a0", "checkout": "libretro-super/libretro-flycast", "recipe": "flycast-cmake-v1"},
-    "flycast_fast_umrk": {"url": "https://github.com/flyinghead/flycast", "commit": "4c293f306bc16a265c2d768af5d0cea138426054", "checkout": "flycast-fast-umrk", "recipe": "flycast-2022-fast-umrk-pgo-v1", "build_recipe": {"source": "scripts/mlp1-flycast-fast-umrk-recipe.sh", "function": "build_flycast_fast_umrk_core"}},
+    "flycastrophe": {"checkout": "flycastrophe", "recipe": "flycastrophe-pgo-v1", "lock": "config/mlp1-flycastrophe.lock.json", "build_recipe": {"source": "scripts/mlp1-flycastrophe-recipe.sh", "function": "build_flycastrophe_core"}},
     "gambatte": {"url": "https://github.com/libretro/gambatte-libretro.git", "commit": "d9d6cd06382d1ced30de34d56d3609452323dab1", "checkout": "libretro-super/libretro-gambatte", "recipe": "generic-libretro-super-v1"},
     "genesis_plus_gx": {"url": "https://github.com/libretro/Genesis-Plus-GX.git", "commit": "b7e79b3641eb2e322c5ba29903352e115887e83c", "checkout": "libretro-super/libretro-genesis_plus_gx", "recipe": "generic-libretro-super-v1"},
     "gw": {"url": "https://github.com/libretro/gw-libretro.git", "commit": "91d599b951e7bfe7e040347f58667cba20074adc", "checkout": "libretro-super/libretro-gw", "recipe": "generic-libretro-super-v1"},
@@ -32,7 +31,6 @@
     "puae2021": {"url": "https://github.com/libretro/libretro-uae.git", "commit": "6636d5f3fd4417f4e57ab9144fdba35b77fa3a40", "checkout": "libretro-super/libretro-puae2021", "recipe": "generic-libretro-super-v1"},
     "snes9x": {"url": "https://github.com/libretro/snes9x.git", "commit": "890b5d445538fe790aa3add3d5702c80f551e0ae", "checkout": "libretro-super/libretro-snes9x", "recipe": "generic-libretro-super-v1"},
     "stella2014": {"url": "https://github.com/libretro/stella2014-libretro.git", "commit": "4a7da82595d27b8df7af1ecb467a64b642a41bc9", "checkout": "libretro-super/libretro-stella2014", "recipe": "generic-libretro-super-v1"},
-    "swanstation": {"url": "https://github.com/libretro/swanstation.git", "commit": "7f69c199ed88d5723f71dd3a6e9c1b7a45b535a6", "checkout": "libretro-super/libretro-swanstation", "recipe": "swanstation-cmake-v1"},
-    "yabasanshiro": {"url": "https://github.com/libretro/yabause.git", "commit": "09ed8e5b2e97e7a848ea2514545c34c7b809e399", "checkout": "libretro-super/libretro-yabasanshiro", "recipe": "yabasanshiro-mlp1-a55-gles3-v1"}
+    "swanstation": {"url": "https://github.com/libretro/swanstation.git", "commit": "7f69c199ed88d5723f71dd3a6e9c1b7a45b535a6", "checkout": "libretro-super/libretro-swanstation", "recipe": "swanstation-cmake-v1"}
   }
 }

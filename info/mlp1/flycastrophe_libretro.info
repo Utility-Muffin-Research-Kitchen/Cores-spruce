@@ -1,12 +1,12 @@
 # Software Information
-display_name = "FlyCast Fast UMRK"
-authors = "flyinghead"
-supported_extensions = "chd|cdi|elf|cue|gdi|lst|bin|dat|zip|7z|m3u"
-corename = "FlyCast Fast UMRK"
+display_name = "Sega - Dreamcast/Naomi (Flycastrophe)"
+authors = "flyinghead|tyrannotorus|Helaas"
+supported_extensions = "chd|cdi|elf|bin|cue|gdi|lst|zip|dat|7z|m3u"
+corename = "Flycastrophe"
 license = "GPLv2"
 permissions = ""
 categories = "Emulator"
-display_version = "4c293f3"
+display_version = "0.4.0"
 
 # Hardware Information
 manufacturer = "Sega"
@@ -47,6 +47,6 @@ firmware7_path = "dc/awbios.zip"
 firmware7_opt  = "true"
 notes = "(!) dc_boot.bin (md5): e10c53c2f8b90bab96ead2d368858623"
 hw_render = "true"
-required_hw_api = "OpenGL ES >= 2.0"
+required_hw_api = "OpenGL ES >= 3.0"
 
-description = "A port of the Flycast Dreamcast emulator to libretro, built here as the additional MLP1 AArch64 performance choice. It is the April 2022 Flycast source with cached texture anisotropy, a single final texture min-filter assignment, lazy common-uniform shader updates, Cortex-A55 tuning, LTO and a frozen profile-guided optimization dataset. Besides Dreamcast, the core supports the NAOMI, NAOMI 2 and Atomiswave arcade platforms with the appropriate BIOS images. This MLP1 build targets OpenGL ES on the Miniloong Pocket 1 and is not a drop-in replacement for the standard Flycast cores."
+description = "Flycast's libretro core with the speed changes from Deadcast ported in, built for Leaf on the Miniloong Pocket 1. It trades some accuracy for speed, and per-pixel transparency sorting is not available. GLES 3 only. Shared VMUs are kept in dc/flycastrophe/."

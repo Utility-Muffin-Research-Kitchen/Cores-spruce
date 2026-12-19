@@ -40,15 +40,15 @@ CORE_INFO_PROBE_LIBRARY_DIR="${CORE_INFO_PROBE_LIBRARY_DIR:-$OUTPUT_DIR/tools/li
 MLP1_CORE_LOCK="${MLP1_CORE_LOCK:-$REPO_ROOT/config/mlp1-core-lock.json}"
 MLP1_CORE_CACHE="${MLP1_CORE_CACHE:-$OUTPUT_DIR/core-cache.json}"
 MLP1_CORE_CACHE_TOOL="${MLP1_CORE_CACHE_TOOL:-$REPO_ROOT/scripts/mlp1-core-cache.py}"
-MLP1_PROFILE_TOOL="${MLP1_PROFILE_TOOL:-$REPO_ROOT/scripts/mlp1-flycast-fast-umrk-profile.py}"
+MLP1_INFO_SOURCE_DIR="${MLP1_INFO_SOURCE_DIR:-$REPO_ROOT/info/mlp1}"
 MLP1_TOOLCHAIN_ID="${MLP1_TOOLCHAIN_ID:-}"
 FORCE_REBUILD_CORES="${FORCE_REBUILD_CORES:-0}"
 MLP1_CACHE_ONLY="${MLP1_CACHE_ONLY:-0}"
 JOBS="${JOBS:-}"
 MLP1_BUILD_PROFILE="${MLP1_BUILD_PROFILE:-release}"
 
-# shellcheck source=scripts/mlp1-flycast-fast-umrk-recipe.sh
-. "$REPO_ROOT/scripts/mlp1-flycast-fast-umrk-recipe.sh"
+# shellcheck source=scripts/mlp1-flycastrophe-recipe.sh
+. "$REPO_ROOT/scripts/mlp1-flycastrophe-recipe.sh"
 STOCK_PARITY_CORES=(
     mednafen_ngp
     mednafen_pce_fast
@@ -59,8 +59,7 @@ STOCK_PARITY_CORES=(
     fbalpha2012
     fbneo
     fceumm
-    flycast
-    flycast_fast_umrk
+    flycastrophe
     gambatte
     genesis_plus_gx
     gw
@@ -81,7 +80,6 @@ STOCK_PARITY_CORES=(
     snes9x
     stella2014
     swanstation
-    yabasanshiro
 )
 
 # These core ids have a local dedicated build lane. They are buildable when
@@ -306,7 +304,6 @@ Usage:
   MLP1_CACHE_ONLY=1 ./build-mlp1.sh --stock-parity
   ./build-mlp1.sh --check-stock-parity-cache
   ./build-mlp1.sh --adopt-stock-parity-cache --reference-zip ZIP --reference-sha256 SHA256
-  ./build-mlp1.sh --flycast-fast-umrk-profile-gen
   ./build-mlp1.sh --spruce-all
   ./build-mlp1.sh --spruce-buildable
   ./build-mlp1.sh --list-stock-parity
@@ -325,12 +322,6 @@ Outputs:
   $MLP1_CORE_CACHE
   $CORE_INFO_PROBE_PATH
   $CORE_INFO_PROBE_LIBRARY_DIR
-
---flycast-fast-umrk-profile-gen is a maintainer-only PGO generation build. It
-stages an instrumented flycast_fast_umrk core under
-  $OUTPUT_DIR/profile-gen/
-for device training. It reads and writes no core cache entry and never touches
-the canonical build report, so a training run cannot ship an instrumented core.
 EOF
 }
 
@@ -459,8 +450,7 @@ set_cache_args() {
         --cores-dir "$CORES_OUTPUT_DIR"
         --info-dir "$INFO_OUTPUT_DIR"
         --patch-dir "$REPO_ROOT/patches/mlp1"
-        --profile-dir "$REPO_ROOT/profiles/mlp1"
-        --info-source-dir "$FLYCAST_FAST_UMRK_INFO_DIR"
+        --info-source-dir "$MLP1_INFO_SOURCE_DIR"
         --recipe-root "$REPO_ROOT"
         --libretro-super-url "$LIBRETRO_SUPER_URL"
         --libretro-super-commit "$LIBRETRO_SUPER_REF"
@@ -534,9 +524,6 @@ while [[ $# -gt 0 ]]; do
         --stock-parity)
             set_build_mode stock-parity
             ;;
-        --flycast-fast-umrk-profile-gen)
-            set_build_mode flycast-profile-gen
-            ;;
         --spruce-all|--spruce-installed)
             set_build_mode spruce-all
             ;;
@@ -600,13 +587,6 @@ case "$build_mode" in
             requested_cores+=("$core")
         done < <(spruce_buildable_cores)
         ;;
-    flycast-profile-gen)
-        requested_cores=(flycast_fast_umrk)
-        # A training build keeps its own artifacts, report and cache: it must
-        # never overwrite the canonical report or seed a core cache entry.
-        REPORT_PATH="$OUTPUT_DIR/profile-gen/flycast_fast_umrk-generation.txt"
-        REPORT_JSON_PATH="$OUTPUT_DIR/profile-gen/flycast_fast_umrk-generation.json"
-        ;;
     explicit)
         if [[ ${#requested_cores[@]} -eq 0 ]]; then
             requested_cores=(genesis_plus_gx)
@@ -618,43 +598,6 @@ esac
 if [[ "${IN_MLP1_CONTAINER:-0}" != "1" ]]; then
     if [[ "$MLP1_CACHE_ONLY" == 1 ]]; then
         run_host_cache_command check
-    fi
-    MLP1_FAST_BUILD_ACTION=""
-    has_fast=0
-    has_other=0
-    for core in ${requested_cores[@]+"${requested_cores[@]}"}; do
-        if [[ "$core" == "flycast_fast_umrk" ]]; then has_fast=1; else has_other=1; fi
-    done
-    if [[ "$has_fast" == "1" && "$MLP1_CACHE_ONLY" == 0 ]]; then
-        fast_toolchain="$(python3 "$MLP1_PROFILE_TOOL" toolchain --profile-dir "$FLYCAST_FAST_UMRK_PROFILE_DIR")"
-        IFS=$'\t' read -r fast_image fast_id <<<"$fast_toolchain"
-        python3 "$MLP1_PROFILE_TOOL" check \
-            --profile-dir "$FLYCAST_FAST_UMRK_PROFILE_DIR" --lock "$MLP1_CORE_LOCK" \
-            --patch "$FLYCAST_FAST_UMRK_PATCH" --toolchain-id "$fast_id"
-        if [[ "$has_other" == "0" ]]; then
-            MLP1_BUILD_PROFILE=release
-            # TOOLCHAIN_IMAGE remains the generic-core override. Fast always
-            # uses its qualified image, including the training entry point.
-            TOOLCHAIN_IMAGE="$fast_image"
-            if ! docker image inspect "$TOOLCHAIN_IMAGE" >/dev/null 2>&1; then
-                docker pull "$TOOLCHAIN_IMAGE"
-            fi
-            actual_id="$(docker image inspect --format '{{.Id}}' "$TOOLCHAIN_IMAGE")"
-            if [[ "$actual_id" != "$fast_id" ]]; then
-                echo "Fast toolchain identity mismatch: expected $fast_id, found $actual_id" >&2
-                exit 1
-            fi
-            MLP1_TOOLCHAIN_ID="$actual_id"
-        else
-            # Docker stays on the host. The generic container consumes this
-            # verified cache row instead of compiling Fast with another SDK.
-            fast_report="$OUTPUT_DIR/fast-toolchain-report.json"
-            MLP1_FAST_REUSE="$([[ "$build_mode" == stock-parity ]] && echo 1 || echo 0)" \
-                REPORT_PATH="$OUTPUT_DIR/fast-toolchain-report.txt" \
-                REPORT_JSON_PATH="$fast_report" \
-                "$REPO_ROOT/build-mlp1.sh" flycast_fast_umrk
-            MLP1_FAST_BUILD_ACTION="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["cores"][0]["build_action"])' "$fast_report")"
-        fi
     fi
     if [[ -z "$TOOLCHAIN_REPO" ]]; then
         echo "TOOLCHAIN_REPO is required when ../xylem-toolchain is not present." >&2
@@ -713,8 +656,6 @@ if [[ "${IN_MLP1_CONTAINER:-0}" != "1" ]]; then
         -e MLP1_CORE_CACHE=/workspace/output/mlp1/core-cache.json
         -e MLP1_CORE_CACHE_TOOL=/workspace/scripts/mlp1-core-cache.py
         -e MLP1_TOOLCHAIN_ID="$MLP1_TOOLCHAIN_ID"
-        -e MLP1_FAST_BUILD_ACTION="${MLP1_FAST_BUILD_ACTION:-}"
-        -e MLP1_FAST_REUSE="${MLP1_FAST_REUSE:-0}"
         -e FORCE_REBUILD_CORES="$FORCE_REBUILD_CORES"
         -e MLP1_CACHE_ONLY="$MLP1_CACHE_ONLY"
         -e CORE_INFO_PROBE_PATH=/workspace/output/mlp1/tools/mlp1-core-info-probe
@@ -1031,12 +972,12 @@ copy_core_info() {
     local source_info=""
 
     # Repo-owned info files win: libretro-super's info directory only knows the
-    # cores it builds itself and never carries flycast_fast_umrk_libretro.info.
+    # cores it builds itself and never carries flycastrophe_libretro.info.
     # easyrpg_libretro.info is libretro-super's copy plus a systemid: without
     # one, RetroArch's GET_STATUS reads a NULL system id and crashes, and
     # jawakad sends GET_STATUS on every in-game Menu tap.
-    if [[ -f "$FLYCAST_FAST_UMRK_INFO_DIR/$info_file" ]]; then
-        source_info="$FLYCAST_FAST_UMRK_INFO_DIR/$info_file"
+    if [[ -f "$MLP1_INFO_SOURCE_DIR/$info_file" ]]; then
+        source_info="$MLP1_INFO_SOURCE_DIR/$info_file"
     elif [[ -f "$LIBRETRO_SUPER_SRC_DIR/dist/info/$info_file" ]]; then
         source_info="$LIBRETRO_SUPER_SRC_DIR/dist/info/$info_file"
     elif [[ -n "$SPRUCE_OS_DIR" && -f "$SPRUCE_OS_DIR/RetroArch/.retroarch/info/$info_file" ]]; then
@@ -1689,25 +1630,6 @@ apply_mlp1_core_patch() {
     git -C "$src_dir" apply --ignore-space-change "$patch_file"
 }
 
-build_flycast_core() {
-    local src_dir="$LIBRETRO_SUPER_SRC_DIR/libretro-flycast"
-
-    fetch_libretro_super_core flycast unix || return 1
-
-    rm -rf "$src_dir/build"
-    (
-        cd "$src_dir" || exit 1
-        CC="$(cross_cc)" CXX="$(cross_cxx)" \
-            cmake -S . -B build \
-                -DLIBRETRO=ON \
-                -DCMAKE_POSITION_INDEPENDENT_CODE=TRUE \
-                -DCMAKE_BUILD_TYPE=Release \
-                -DUSE_GLES=ON || exit 1
-        cmake --build build --target flycast_libretro --config Release -- -j"$JOBS" || exit 1
-        cp -f build/flycast_libretro.so "$CORES_OUTPUT_DIR/flycast_libretro.so" || exit 1
-    )
-}
-
 build_mame_core() {
     local src_dir="$LIBRETRO_SUPER_SRC_DIR/libretro-mame"
     local make_bin
@@ -1801,17 +1723,6 @@ verify_a55_compile_log() {
                 && grep -Fq -- '-DNEW_DYNAREC=4' "$compile_log" \
                 && grep -Fq -- 'new_dynarec/arm64/linkage_arm64.S' "$compile_log"
             ;;
-        yabasanshiro)
-            grep -Fq -- '-DHAVE_OPENGLES3' "$compile_log" \
-                && grep -Fq -- '-DDYNAREC_DEVMIYAX=1' "$compile_log" \
-                && grep -Fq -- 'sh2_dynarec_devmiyax/dynalib_arm64.s' "$compile_log"
-            ;;
-        flycast_fast_umrk)
-            grep -Fq -- '-DTARGET_LINUX_ARMv8' "$compile_log" \
-                && grep -Fq -- '-D__NEON_OPT' "$compile_log" \
-                && grep -Fq -- '-DLOW_END' "$compile_log" \
-                && grep -Fq -- 'core/rec-ARM64/rec_arm64.cpp' "$compile_log"
-            ;;
     esac || {
         echo "$core compile commands did not preserve its graphics/dynarec contract" >&2
         return 1
@@ -1857,35 +1768,6 @@ build_swanstation_core() {
     build_libretro_super_core swanstation
 }
 
-build_yabasanshiro_core() {
-    local src_dir="$LIBRETRO_SUPER_SRC_DIR/libretro-yabasanshiro/yabause/src/libretro"
-    local compile_log="$OUTPUT_DIR/logs/yabasanshiro-compile.log"
-    local make_bin
-    make_bin="$(make_tool)"
-
-    fetch_libretro_super_core yabasanshiro || return 1
-    apply_mlp1_core_patch yabasanshiro || return 1
-    mkdir -p "$(dirname "$compile_log")"
-
-    (
-        cd "$src_dir" || exit 1
-        "$make_bin" platform=mlp1_a55_gles3 -j"$JOBS" \
-            CC="$(cross_cc)" \
-            CXX="$(cross_cxx)" \
-            AR="$(cross_ar)" \
-            RANLIB="$(cross_ranlib)" \
-            clean || exit 1
-        "$make_bin" platform=mlp1_a55_gles3 -j"$JOBS" \
-            CC="$(cross_cc)" \
-            CXX="$(cross_cxx)" \
-            AR="$(cross_ar)" \
-            RANLIB="$(cross_ranlib)" 2>&1 | tee "$compile_log" || exit 1
-        verify_a55_compile_log yabasanshiro "$compile_log" || exit 1
-        cp -f yabasanshiro_libretro.so "$CORES_OUTPUT_DIR/yabasanshiro_libretro.so" || exit 1
-    ) || return 1
-    CURRENT_CORE_TUNING="a55-contract"
-}
-
 build_libretro_super_core() {
     local core="$1"
 
@@ -1923,8 +1805,8 @@ core_build_lane() {
         mgba)
             printf 'custom-cmake'
             ;;
-        flycast_fast_umrk)
-            printf 'custom-flycast-2022-pgo'
+        flycastrophe)
+            printf 'custom-flycastrophe-pgo'
             ;;
         *)
             printf 'generic-libretro-super'
@@ -1935,7 +1817,7 @@ core_build_lane() {
 core_tuning_status() {
     local core="$1"
     case "$core" in
-        mupen64plus_next|yabasanshiro)
+        mupen64plus_next)
             printf 'a55-pending-command-proof'
             ;;
         gpsp)
@@ -1950,7 +1832,7 @@ core_tuning_status() {
         pokemini)
             printf 'mlp1-archive-save-name'
             ;;
-        flycast_fast_umrk)
+        flycastrophe)
             printf 'a55-pgo-contract'
             ;;
         *)
@@ -1973,9 +1855,6 @@ reuse_cached_core() {
     IFS="$REPORT_SEP" read -r core status core_file info_file reason machine \
         max_glibc tuning source_url source_commit build_lane sha256 library_name library_name_source \
         build_action input_fingerprint <<<"$cached_row"
-    if [[ "$core" == flycast_fast_umrk && -n "${MLP1_FAST_BUILD_ACTION:-}" ]]; then
-        build_action="$MLP1_FAST_BUILD_ACTION"
-    fi
     printf 'reused %s %s\n' "$core" "$core_file" >>"$REPORT_PATH"
     echo "=== Reusing $core for MLP1 ==="
     report_add_row "$core" "$status" "$core_file" "$info_file" "$reason" \
@@ -2020,11 +1899,8 @@ build_one_core() {
         gpsp)
             build_gpsp_core && build_status=0
             ;;
-        flycast)
-            build_flycast_core && build_status=0
-            ;;
-        flycast_fast_umrk)
-            build_flycast_fast_umrk_core && build_status=0
+        flycastrophe)
+            build_flycastrophe_core && build_status=0
             ;;
         mame)
             build_mame_core && build_status=0
@@ -2037,9 +1913,6 @@ build_one_core() {
             ;;
         swanstation)
             build_swanstation_core && build_status=0
-            ;;
-        yabasanshiro)
-            build_yabasanshiro_core && build_status=0
             ;;
         *)
             build_libretro_super_core "$core" && build_status=0
@@ -2074,22 +1947,8 @@ for core in ${requested_cores[@]+"${requested_cores[@]}"}; do
         }
         continue
     fi
-    if [[ "$core" == flycast_fast_umrk && -n "${MLP1_FAST_BUILD_ACTION:-}" ]]; then
-        if ! reuse_cached_core "$core"; then
-            echo "Fast result from its pinned container is missing or stale" >&2
-            report_add_row "$core" failed "" "" "pinned-container cache miss"
-            failed_cores+=("$core")
-        fi
-        continue
-    fi
-    if [[ ( "$build_mode" == "stock-parity" || ( "$core" == flycast_fast_umrk && "${MLP1_FAST_REUSE:-0}" == 1 ) ) && "$FORCE_REBUILD_CORES" == "0" ]] \
+    if [[ "$build_mode" == "stock-parity" && "$FORCE_REBUILD_CORES" == "0" ]] \
         && reuse_cached_core "$core"; then
-        continue
-    fi
-    if [[ "$build_mode" == "flycast-profile-gen" ]]; then
-        if ! build_flycast_fast_umrk_profile_gen; then
-            failed_cores+=("$core")
-        fi
         continue
     fi
     if ! build_one_core "$core"; then
@@ -2106,7 +1965,7 @@ echo
 echo "=== MLP1 core build report ==="
 cat "$REPORT_PATH"
 write_json_report "${#failed_cores[@]}" "${#deferred_cores[@]}"
-if [[ "$build_mode" != "flycast-profile-gen" && "$MLP1_CACHE_ONLY" != 1 ]]; then
+if [[ "$MLP1_CACHE_ONLY" != 1 ]]; then
     python3 "$MLP1_CORE_CACHE_TOOL" update "${CACHE_ARGS[@]}" \
         --report "$REPORT_JSON_PATH"
     echo "JSON report: $REPORT_JSON_PATH"

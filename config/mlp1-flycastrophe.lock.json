@@ -1,0 +1,85 @@
+{
+  "schema": 1,
+  "note": "Everything needed to reproduce the shipped Flycastrophe core inside Cores-spruce's xylem-toolchain container. The recipe refuses to stage a build whose NEEDED list or sha256 differs from the artifact section.",
+  "core": {
+    "id": "flycastrophe",
+    "source_url": "https://github.com/Helaas/Flycastrophe.git",
+    "source_commit": "74e60f16e392dd39082f8f17951e52118779656f",
+    "source_commit_note": "Helaas/Flycastrophe main after Deadcast 1.2.8's dynarec (Helaas/Flycastrophe#40), the fix for hangs and crashes on exit (#41) and Group Translucent Polygons on by default (#42)."
+  },
+  "submodules": {
+    "note": "The only submodules a GLES libretro build without Vulkan compiles. Their commits come from the source commit's own gitlinks; they are recorded here so the pins are visible without a checkout, and the recipe checks them.",
+    "list": [
+      {
+        "path": "core/deps/asio",
+        "url": "https://github.com/flyinghead/asio.git",
+        "commit": "d3402006e84efb6114ff93e4f2b8508412ed80d5"
+      },
+      {
+        "path": "core/deps/libchdr",
+        "url": "https://github.com/flyinghead/libchdr.git",
+        "commit": "5f82799f2c8cad1e9cd26d39a0f8d36369a5534b"
+      },
+      {
+        "path": "core/deps/rcheevos",
+        "url": "https://github.com/RetroAchievements/rcheevos.git",
+        "commit": "3106e6d3d274b63c59976cb07dda94a292ab45ca"
+      },
+      {
+        "path": "core/deps/tinygettext",
+        "url": "https://github.com/flyinghead/tinygettext",
+        "commit": "41572a67f96013691685a38f0032f3c97aa34f79"
+      },
+      {
+        "path": "core/deps/tinygettext/external/tinycmmc",
+        "url": "https://github.com/Grumbel/tinycmmc.git",
+        "commit": "9a51e13802d930feb7261ba8876940659b258cb7"
+      }
+    ]
+  },
+  "build": {
+    "cmake_flags": [
+      "-DCMAKE_BUILD_TYPE=Release",
+      "-DCMAKE_POSITION_INDEPENDENT_CODE=TRUE",
+      "-DLIBRETRO=ON",
+      "-DFLYCASTROPHE=ON",
+      "-DUSE_GLES=ON",
+      "-DUSE_VULKAN=OFF",
+      "-DUSE_OPENMP=OFF",
+      "-DUSE_HOST_LIBZIP=OFF",
+      "-DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON"
+    ],
+    "extra_compiler_flags": [
+      "-fno-stack-protector"
+    ],
+    "extra_compiler_flags_note": "The toolchain's compiler wrapper turns -fstack-protector-strong on; its checks sit in hot code (0.3-1.7% of speed on an MLP1).",
+    "compiler_flags": "the toolchain's release profile (mlp1-build-flags.env): -O2 -mcpu=cortex-a55 -mtune=cortex-a55 -ffunction-sections -fdata-sections -DNDEBUG, link -Wl,--gc-sections; plus extra_compiler_flags and the pgo section's use_flags",
+    "target": "flycast_libretro"
+  },
+  "pgo": {
+    "note": "Profile-guided optimization. The profile is GCC .gcda data from an instrumented build of source_commit trained on an MLP1; the recipe checks its sha256, unpacks it into the container's /tmp/pgo and builds with use_flags. It fits source_commit only: a repin means training a new one in the Flycastrophe package repo (profiles/mlp1/flycastrophe/README.md). The training run is recorded below.",
+    "profile": "profiles/mlp1/flycastrophe/profile.tar.gz",
+    "profile_sha256": "23fd661b13c13c6f47318850507c1fff72a00f2a61f2c7812cffa643a1ac1352",
+    "trained_commit": "74e60f16e392dd39082f8f17951e52118779656f",
+    "use_flags": "-fprofile-use=/tmp/pgo -fprofile-correction -fprofile-partial-training",
+    "training": {
+      "date": "2026-11-30",
+      "instrumented_core_sha256": "bcc97b349125d3367608d04cf5cc140ba998343836b46ed0fc135b0183812591",
+      "runs": "Savestates from upstream Flycast issues, 60 s each with a generic input loop: Spider-Man (three, flyinghead/flycast#2191), Ecco the Dolphin (#1610), Sonic Adventure (#1600). Booted from the BIOS for 90 s with Start and A pressed: Dead or Alive 2 and Power Stone. Crazy Taxi and Sonic Adventure 2, the bench games, are left out.",
+      "setup": "Leaf's RetroArch with the bench config, performance governors, the core's defaults with Auto Skip Frame off, quit through the command port so libgcov writes the counters.",
+      "files": 354,
+      "instrumented_source": "local branch agent/release-0.4.0-combined at 32f65186 (main 8981ec53 with #41, #42 and #40 merged), built from a local checkout: the same code as 74e60f16, the squash merges of all three (only FLYCASTROPHE.md and flycastrophe/ differ)"
+    }
+  },
+  "artifact": {
+    "file_name": "flycastrophe_libretro.so",
+    "sha256": "530c23e8be3e7a959e32cbee94b82bb53671d9c90f5e822eda2655ad0f4a2f9d",
+    "needed": [
+      "libc.so.6",
+      "libgcc_s.so.1",
+      "libm.so.6",
+      "libstdc++.so.6"
+    ],
+    "note": "Recorded from two clean local builds in the digest-pinned image on 2026-11-30 that agreed byte for byte. The shallow source clone has no tags, so the core reports its version as the short commit. Investigate a mismatch rather than overwriting this value."
+  }
+}

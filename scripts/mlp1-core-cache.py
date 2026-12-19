@@ -70,6 +70,62 @@ def atomic_json(path: Path, value: dict) -> None:
         temp_path.unlink(missing_ok=True)
 
 
+def resolve_relative_path(root: Path, relative: object, label: str) -> Path:
+    if not isinstance(relative, str) or not relative:
+        raise CacheError(f"{label} must be a non-empty relative path")
+    rel = Path(relative)
+    if rel.is_absolute() or ".." in rel.parts:
+        raise CacheError(f"{label} must stay inside the repository root")
+    return root / rel
+
+
+def resolve_lock_entry(args: argparse.Namespace, core: str, entry: object) -> dict:
+    """Validate a lock entry and resolve source pins from any external lock."""
+    if not isinstance(entry, dict):
+        raise CacheError(f"{core}: lock entry must be an object")
+    for field in ("checkout", "recipe"):
+        if not isinstance(entry.get(field), str) or not entry[field]:
+            raise CacheError(f"{core}: lock entry has invalid {field}")
+    checkout = Path(entry["checkout"])
+    if checkout.is_absolute() or ".." in checkout.parts:
+        raise CacheError(f"{core}: lock checkout must stay under the source directory")
+
+    resolved = dict(entry)
+    external_lock = entry.get("lock")
+    if external_lock is not None:
+        if "url" in entry or "commit" in entry:
+            raise CacheError(
+                f"{core}: lock entry with external lock must not repeat url or commit"
+            )
+        recipe_root = getattr(args, "recipe_root", None)
+        if recipe_root is None:
+            raise CacheError(f"{core}: --recipe-root is required for an external core lock")
+        ext_path = resolve_relative_path(recipe_root, external_lock, f"{core}: lock")
+        ext = load_json(ext_path, f"{core} lock")
+        ext_core = ext.get("core")
+        if not isinstance(ext_core, dict):
+            raise CacheError(f"{core}: external lock core must be an object")
+        url = ext_core.get("source_url")
+        commit = ext_core.get("source_commit")
+        if not isinstance(url, str) or not url:
+            raise CacheError(f"{core}: external lock has invalid core.source_url")
+        if not is_full_sha(commit):
+            raise CacheError(
+                f"{core}: external lock core.source_commit must be a lowercase full SHA"
+            )
+        resolved["url"] = url
+        resolved["commit"] = commit
+    else:
+        for field in ("url", "commit"):
+            if not isinstance(entry.get(field), str) or not entry[field]:
+                raise CacheError(f"{core}: lock entry has invalid {field}")
+        if not is_full_sha(entry["commit"]):
+            raise CacheError(f"{core}: lock commit must be a lowercase full SHA")
+
+    validate_dependencies(core, entry.get("dependencies"))
+    return resolved
+
+
 def lock_entries(args: argparse.Namespace) -> dict[str, dict]:
     lock = load_json(args.lock, "core lock")
     if lock.get("version") != 1 or lock.get("platform") != "mlp1":
@@ -82,20 +138,10 @@ def lock_entries(args: argparse.Namespace) -> dict[str, dict]:
         missing = sorted(expected - set(entries))
         extra = sorted(set(entries) - expected)
         raise CacheError(f"core lock does not match stock parity: missing={missing} extra={extra}")
-    for core, entry in entries.items():
-        if not isinstance(entry, dict):
-            raise CacheError(f"{core}: lock entry must be an object")
-        for field in ("url", "commit", "checkout", "recipe"):
-            if not isinstance(entry.get(field), str) or not entry[field]:
-                raise CacheError(f"{core}: lock entry has invalid {field}")
-        commit = entry["commit"]
-        if len(commit) != 40 or any(ch not in "0123456789abcdef" for ch in commit):
-            raise CacheError(f"{core}: lock commit must be a lowercase full SHA")
-        checkout = Path(entry["checkout"])
-        if checkout.is_absolute() or ".." in checkout.parts:
-            raise CacheError(f"{core}: lock checkout must stay under the source directory")
-        validate_dependencies(core, entry.get("dependencies"))
-    return entries
+    return {
+        core: resolve_lock_entry(args, core, entry)
+        for core, entry in entries.items()
+    }
 
 
 def is_full_sha(value: object) -> bool:
@@ -144,31 +190,30 @@ def recipe_source_sha256(path: Path, function: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def curated_inputs(args: argparse.Namespace, core: str, entry: dict) -> dict[str, str]:
+def curated_inputs(args: argparse.Namespace, core: str, entry: dict) -> dict[str, object]:
     """Return the repo-owned inputs that only some locks/cores declare.
 
-    Keys are added only when the input exists, so cores without a profile
-    contract, a repo-owned info file or a dedicated recipe keep the exact
+    Keys are added only when the input exists, so cores without an external
+    lock, a repo-owned info file or a dedicated recipe keep the exact
     fingerprint they had before these inputs existed.
     """
-    extra: dict[str, str] = {}
+    extra: dict[str, object] = {}
 
-    profile_root = getattr(args, "profile_dir", None)
-    if profile_root is not None:
-        manifest = profile_root / core / "manifest.json"
-        if manifest.is_file():
-            extra["profile_manifest_sha256"] = sha256_file(manifest)
-            archive_name = ""
-            try:
-                declared = json.loads(manifest.read_text(encoding="utf-8"))
-                value = declared.get("archive", {}).get("path")
-            except (OSError, json.JSONDecodeError, AttributeError, TypeError):
-                value = None
-            if isinstance(value, str) and value:
-                archive_name = value
-            archive = manifest.parent / archive_name if archive_name else None
+    external_lock = entry.get("lock")
+    if external_lock is not None:
+        recipe_root = getattr(args, "recipe_root", None)
+        if recipe_root is None:
+            raise CacheError(f"{core}: --recipe-root is required for an external core lock")
+        ext_path = resolve_relative_path(recipe_root, external_lock, f"{core}: lock")
+        extra["core_lock_sha256"] = sha256_file(ext_path)
+        ext = load_json(ext_path, f"{core} lock")
+        pgo = ext.get("pgo")
+        if isinstance(pgo, dict) and pgo.get("profile") is not None:
+            profile_path = resolve_relative_path(
+                recipe_root, pgo.get("profile"), f"{core}: pgo.profile"
+            )
             extra["profile_archive_sha256"] = (
-                sha256_file(archive) if archive is not None and archive.is_file() else ""
+                sha256_file(profile_path) if profile_path.is_file() else ""
             )
 
     info_root = getattr(args, "info_source_dir", None)
@@ -196,6 +241,8 @@ def curated_inputs(args: argparse.Namespace, core: str, entry: dict) -> dict[str
 
 
 def input_fingerprint(args: argparse.Namespace, core: str, entry: dict) -> str:
+    if "lock" in entry and ("url" not in entry or "commit" not in entry):
+        entry = resolve_lock_entry(args, core, entry)
     patch = args.patch_dir / f"{core}.patch"
     payload = {
         "version": CACHE_VERSION,
@@ -215,19 +262,6 @@ def input_fingerprint(args: argparse.Namespace, core: str, entry: dict) -> str:
         "ldflags": args.ldflags,
     }
     payload.update(curated_inputs(args, core, entry))
-    if core == "flycast_fast_umrk":
-        # Fast is dispatched in its own qualified container. The generic SDK's
-        # tag, flags and profile must not change this core's cache identity.
-        manifest = load_json(args.profile_dir / core / "manifest.json", "Fast profile")
-        payload.update(
-            toolchain_id=manifest["toolchain"]["image_id"],
-            target_soc="rk3566",
-            target_cpu="cortex-a55",
-            build_profile="release",
-            cflags=manifest["flags"]["common"],
-            cxxflags=manifest["flags"]["common"],
-            ldflags=manifest["flags"]["ldflags_extra"],
-        )
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
     return hashlib.sha256(encoded).hexdigest()
 
@@ -527,7 +561,6 @@ def add_common(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--ldflags", required=True)
     # Optional curated inputs. Cores that do not declare them keep their
     # previous fingerprint byte for byte.
-    parser.add_argument("--profile-dir", type=Path)
     parser.add_argument("--info-source-dir", type=Path)
     parser.add_argument("--recipe-root", type=Path)
     parser.add_argument("--core", action="append", required=True)
