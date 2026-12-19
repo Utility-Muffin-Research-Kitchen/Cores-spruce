@@ -3,14 +3,14 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DEFAULT_TOOLCHAIN_REPO=""
-if [[ -d "$REPO_ROOT/../mlp1-toolchain" ]]; then
-    DEFAULT_TOOLCHAIN_REPO="$(cd "$REPO_ROOT/../mlp1-toolchain" && pwd)"
+if [[ -d "$REPO_ROOT/../xylem-toolchain" ]]; then
+    DEFAULT_TOOLCHAIN_REPO="$(cd "$REPO_ROOT/../xylem-toolchain" && pwd)"
 fi
 # A Git worktree's sibling directory is not necessarily the umbrella workspace.
 if [[ -z "$DEFAULT_TOOLCHAIN_REPO" ]]; then
     common_dir="$(git -C "$REPO_ROOT" rev-parse --git-common-dir 2>/dev/null || true)"
-    if [[ -n "$common_dir" && -d "$common_dir/../../mlp1-toolchain" ]]; then
-        DEFAULT_TOOLCHAIN_REPO="$(cd "$common_dir/../../mlp1-toolchain" && pwd)"
+    if [[ -n "$common_dir" && -d "$common_dir/../../xylem-toolchain" ]]; then
+        DEFAULT_TOOLCHAIN_REPO="$(cd "$common_dir/../../xylem-toolchain" && pwd)"
     fi
 fi
 DEFAULT_SPRUCE_OS_DIR=""
@@ -18,7 +18,7 @@ if [[ -d "$REPO_ROOT/../spruceOS" ]]; then
     DEFAULT_SPRUCE_OS_DIR="$(cd "$REPO_ROOT/../spruceOS" && pwd)"
 fi
 
-TOOLCHAIN_IMAGE="${TOOLCHAIN_IMAGE:-ghcr.io/utility-muffin-research-kitchen/mlp1-toolchain:local}"
+TOOLCHAIN_IMAGE="${TOOLCHAIN_IMAGE:-ghcr.io/utility-muffin-research-kitchen/xylem-toolchain:local}"
 TOOLCHAIN_REPO="${TOOLCHAIN_REPO:-$DEFAULT_TOOLCHAIN_REPO}"
 SPRUCE_OS_DIR="${SPRUCE_OS_DIR:-$DEFAULT_SPRUCE_OS_DIR}"
 CORES_WORKDIR="${CORES_WORKDIR:-$REPO_ROOT/workdir}"
@@ -436,7 +436,10 @@ for arg in "$@"; do
 done
 
 load_host_build_context() {
-    if [[ -f "$TOOLCHAIN_REPO/flags/mlp1-build-flags.env" ]]; then
+    if [[ -f "$TOOLCHAIN_REPO/flags/umrk-build-flags.env" ]]; then
+        # shellcheck source=/dev/null
+        . "$TOOLCHAIN_REPO/flags/umrk-build-flags.env"
+    elif [[ -f "$TOOLCHAIN_REPO/flags/mlp1-build-flags.env" ]]; then
         # shellcheck source=/dev/null
         . "$TOOLCHAIN_REPO/flags/mlp1-build-flags.env"
     else
@@ -654,7 +657,7 @@ if [[ "${IN_MLP1_CONTAINER:-0}" != "1" ]]; then
         fi
     fi
     if [[ -z "$TOOLCHAIN_REPO" ]]; then
-        echo "TOOLCHAIN_REPO is required when ../mlp1-toolchain is not present." >&2
+        echo "TOOLCHAIN_REPO is required when ../xylem-toolchain is not present." >&2
         exit 1
     fi
     if ! docker image inspect "$TOOLCHAIN_IMAGE" >/dev/null 2>&1; then
@@ -720,7 +723,7 @@ if [[ "${IN_MLP1_CONTAINER:-0}" != "1" ]]; then
         -e MLP1_BUILD_PROFILE="$MLP1_BUILD_PROFILE"
         -v "$REPO_ROOT":/workspace
         -v "$OUTPUT_DIR":/workspace/output/mlp1
-        -v "$TOOLCHAIN_REPO":/mlp1-toolchain:ro
+        -v "$TOOLCHAIN_REPO":/xylem-toolchain:ro
         -w /workspace
     )
 
@@ -737,10 +740,12 @@ fi
 
 JOBS="${JOBS:-$(nproc)}"
 
-if [[ -f /opt/mlp1-toolchain/umrk/mlp1-build-flags.env ]]; then
-    . /opt/mlp1-toolchain/umrk/mlp1-build-flags.env
-elif [[ -f /mlp1-toolchain/flags/mlp1-build-flags.env ]]; then
-    . /mlp1-toolchain/flags/mlp1-build-flags.env
+if [[ -f "${TOOLCHAIN_DIR:-/opt/xylem-toolchain}/umrk/mlp1-build-flags.env" ]]; then
+    . "${TOOLCHAIN_DIR:-/opt/xylem-toolchain}/umrk/mlp1-build-flags.env"
+elif [[ -f /xylem-toolchain/flags/umrk-build-flags.env ]]; then
+    . /xylem-toolchain/flags/umrk-build-flags.env
+elif [[ -f /xylem-toolchain/flags/mlp1-build-flags.env ]]; then
+    . /xylem-toolchain/flags/mlp1-build-flags.env
 else
     UMRK_MLP1_TARGET_SOC="rk3566"
     UMRK_MLP1_TARGET_CPU="cortex-a55"
@@ -967,9 +972,9 @@ verify_core() {
     max_glibc="$(core_max_glibc "$core_path")"
 
     if [[ -n "${max_glibc:-}" ]]; then
-        newest="$(printf '%s\n%s\n' "$max_glibc" "2.38" | sort -V | tail -n 1)"
-        if [[ "$newest" != "2.38" ]]; then
-            echo "core requires GLIBC_$max_glibc, newer than target GLIBC_2.38: $core_path" >&2
+        newest="$(printf '%s\n%s\n' "$max_glibc" "2.42" | sort -V | tail -n 1)"
+        if [[ "$newest" != "2.42" ]]; then
+            echo "core requires GLIBC_$max_glibc, newer than target GLIBC_2.42: $core_path" >&2
             return 1
         fi
     fi
@@ -1211,7 +1216,7 @@ build_easyrpg_core() {
         -DPLAYER_TARGET_PLATFORM=libretro
         -DBUILD_SHARED_LIBS=ON
         -DPLAYER_BUILD_LIBLCF=ON
-        # The toolchain's find root leaves /opt/mlp1-toolchain/lib in the
+        # The toolchain's find root leaves ${TOOLCHAIN_DIR}/lib in the
         # build-tree RPATH, a path that only exists in the container.
         -DCMAKE_SKIP_RPATH=ON
         "-Dfmt_DIR=$deps_prefix/lib/cmake/fmt"
@@ -1263,7 +1268,7 @@ build_easyrpg_core() {
         cp -f "$deps_src/inih/ini.h" "$deps_prefix/include/ini.h" || exit 1
 
         meson setup "$deps_build/pixman" "$deps_src/pixman" \
-            --cross-file "${CROSS_ROOT:-/opt/mlp1-toolchain}/etc/meson/cross-compilation.conf" \
+            --cross-file "${CROSS_ROOT:-${TOOLCHAIN_DIR:-/opt/xylem-toolchain}}/etc/meson/cross-compilation.conf" \
             --buildtype=release \
             --default-library=static \
             -Db_staticpic=true \
@@ -1335,8 +1340,8 @@ build_easyrpg_core() {
 
         # Build stripped static ICU 73.2 using the host ICU 73.2 tools already
         # bundled in the toolchain (which has no host gcc, so synthesize
-        # icu-cross with symlinks to /opt/mlp1-toolchain/{bin,sbin,lib}).
-        local cross_root="${CROSS_ROOT:-/opt/mlp1-toolchain}"
+        # icu-cross with symlinks to ${TOOLCHAIN_DIR}/{bin,sbin,lib}).
+        local cross_root="${CROSS_ROOT:-${TOOLCHAIN_DIR:-/opt/xylem-toolchain}}"
         local icu_cross="$deps_build/icu-cross"
         local icu_build="$deps_build/icu"
         local icu_filter="$deps_build/icu-filter.json"
@@ -1698,7 +1703,7 @@ verify_a55_compile_log() {
     read -r compile_count mcpu_count mtune_count a53_count < <(
         awk '
             # The toolchain may invoke the compiler by absolute path
-            # (/opt/mlp1-toolchain/bin/...), so match the basename anywhere.
+            # (${TOOLCHAIN_DIR}/bin/...), so match the basename anywhere.
             /(^|\/)aarch64-buildroot-linux-gnu-(gcc|g\+\+) / && /(^| )-c( |$)/ {
                 compile++
                 if (index($0, "-mcpu=cortex-a55")) mcpu++
