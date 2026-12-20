@@ -12,7 +12,7 @@ import test_mlp1_flycast_fast_umrk as fast_tests
 ROOT = Path(__file__).resolve().parents[1]
 PIN = fast_tests.manifest()["toolchain"]["image_ref"]
 PIN_ID = fast_tests.manifest()["toolchain"]["image_id"]
-GENERIC = "ghcr.io/utility-muffin-research-kitchen/mlp1-toolchain:local"
+GENERIC = "ghcr.io/utility-muffin-research-kitchen/xylem-toolchain:local"
 
 DOCKER = r"""
 import json, os, pathlib, sys

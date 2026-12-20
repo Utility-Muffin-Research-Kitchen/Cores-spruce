@@ -3,14 +3,14 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DEFAULT_TOOLCHAIN_REPO=""
-if [[ -d "$REPO_ROOT/../mlp1-toolchain" ]]; then
-    DEFAULT_TOOLCHAIN_REPO="$(cd "$REPO_ROOT/../mlp1-toolchain" && pwd)"
+if [[ -d "$REPO_ROOT/../xylem-toolchain" ]]; then
+    DEFAULT_TOOLCHAIN_REPO="$(cd "$REPO_ROOT/../xylem-toolchain" && pwd)"
 fi
 # A Git worktree's sibling directory is not necessarily the umbrella workspace.
 if [[ -z "$DEFAULT_TOOLCHAIN_REPO" ]]; then
     common_dir="$(git -C "$REPO_ROOT" rev-parse --git-common-dir 2>/dev/null || true)"
-    if [[ -n "$common_dir" && -d "$common_dir/../../mlp1-toolchain" ]]; then
-        DEFAULT_TOOLCHAIN_REPO="$(cd "$common_dir/../../mlp1-toolchain" && pwd)"
+    if [[ -n "$common_dir" && -d "$common_dir/../../xylem-toolchain" ]]; then
+        DEFAULT_TOOLCHAIN_REPO="$(cd "$common_dir/../../xylem-toolchain" && pwd)"
     fi
 fi
 DEFAULT_SPRUCE_OS_DIR=""
@@ -18,7 +18,7 @@ if [[ -d "$REPO_ROOT/../spruceOS" ]]; then
     DEFAULT_SPRUCE_OS_DIR="$(cd "$REPO_ROOT/../spruceOS" && pwd)"
 fi
 
-TOOLCHAIN_IMAGE="${TOOLCHAIN_IMAGE:-ghcr.io/utility-muffin-research-kitchen/mlp1-toolchain:local}"
+TOOLCHAIN_IMAGE="${TOOLCHAIN_IMAGE:-ghcr.io/utility-muffin-research-kitchen/xylem-toolchain:local}"
 TOOLCHAIN_REPO="${TOOLCHAIN_REPO:-$DEFAULT_TOOLCHAIN_REPO}"
 SPRUCE_OS_DIR="${SPRUCE_OS_DIR:-$DEFAULT_SPRUCE_OS_DIR}"
 CORES_WORKDIR="${CORES_WORKDIR:-$REPO_ROOT/workdir}"
@@ -436,7 +436,10 @@ for arg in "$@"; do
 done
 
 load_host_build_context() {
-    if [[ -f "$TOOLCHAIN_REPO/flags/mlp1-build-flags.env" ]]; then
+    if [[ -f "$TOOLCHAIN_REPO/flags/umrk-build-flags.env" ]]; then
+        # shellcheck source=/dev/null
+        . "$TOOLCHAIN_REPO/flags/umrk-build-flags.env"
+    elif [[ -f "$TOOLCHAIN_REPO/flags/mlp1-build-flags.env" ]]; then
         # shellcheck source=/dev/null
         . "$TOOLCHAIN_REPO/flags/mlp1-build-flags.env"
     else
@@ -654,7 +657,7 @@ if [[ "${IN_MLP1_CONTAINER:-0}" != "1" ]]; then
         fi
     fi
     if [[ -z "$TOOLCHAIN_REPO" ]]; then
-        echo "TOOLCHAIN_REPO is required when ../mlp1-toolchain is not present." >&2
+        echo "TOOLCHAIN_REPO is required when ../xylem-toolchain is not present." >&2
         exit 1
     fi
     if ! docker image inspect "$TOOLCHAIN_IMAGE" >/dev/null 2>&1; then
@@ -716,11 +719,11 @@ if [[ "${IN_MLP1_CONTAINER:-0}" != "1" ]]; then
         -e MLP1_CACHE_ONLY="$MLP1_CACHE_ONLY"
         -e CORE_INFO_PROBE_PATH=/workspace/output/mlp1/tools/mlp1-core-info-probe
         -e CORE_INFO_PROBE_LIBRARY_DIR=/workspace/output/mlp1/tools/lib
-        -e JOBS="${JOBS:-}"
+        -e JOBS="${JOBS:-}" -e MAME_JOBS="${MAME_JOBS:-}"
         -e MLP1_BUILD_PROFILE="$MLP1_BUILD_PROFILE"
         -v "$REPO_ROOT":/workspace
         -v "$OUTPUT_DIR":/workspace/output/mlp1
-        -v "$TOOLCHAIN_REPO":/mlp1-toolchain:ro
+        -v "$TOOLCHAIN_REPO":/xylem-toolchain:ro
         -w /workspace
     )
 
@@ -737,10 +740,12 @@ fi
 
 JOBS="${JOBS:-$(nproc)}"
 
-if [[ -f /opt/mlp1-toolchain/umrk/mlp1-build-flags.env ]]; then
-    . /opt/mlp1-toolchain/umrk/mlp1-build-flags.env
-elif [[ -f /mlp1-toolchain/flags/mlp1-build-flags.env ]]; then
-    . /mlp1-toolchain/flags/mlp1-build-flags.env
+if [[ -f "${TOOLCHAIN_DIR:-/opt/xylem-toolchain}/umrk/mlp1-build-flags.env" ]]; then
+    . "${TOOLCHAIN_DIR:-/opt/xylem-toolchain}/umrk/mlp1-build-flags.env"
+elif [[ -f /xylem-toolchain/flags/umrk-build-flags.env ]]; then
+    . /xylem-toolchain/flags/umrk-build-flags.env
+elif [[ -f /xylem-toolchain/flags/mlp1-build-flags.env ]]; then
+    . /xylem-toolchain/flags/mlp1-build-flags.env
 else
     UMRK_MLP1_TARGET_SOC="rk3566"
     UMRK_MLP1_TARGET_CPU="cortex-a55"
@@ -967,9 +972,9 @@ verify_core() {
     max_glibc="$(core_max_glibc "$core_path")"
 
     if [[ -n "${max_glibc:-}" ]]; then
-        newest="$(printf '%s\n%s\n' "$max_glibc" "2.38" | sort -V | tail -n 1)"
-        if [[ "$newest" != "2.38" ]]; then
-            echo "core requires GLIBC_$max_glibc, newer than target GLIBC_2.38: $core_path" >&2
+        newest="$(printf '%s\n%s\n' "$max_glibc" "2.42" | sort -V | tail -n 1)"
+        if [[ "$newest" != "2.42" ]]; then
+            echo "core requires GLIBC_$max_glibc, newer than target GLIBC_2.42: $core_path" >&2
             return 1
         fi
     fi
@@ -1211,7 +1216,7 @@ build_easyrpg_core() {
         -DPLAYER_TARGET_PLATFORM=libretro
         -DBUILD_SHARED_LIBS=ON
         -DPLAYER_BUILD_LIBLCF=ON
-        # The toolchain's find root leaves /opt/mlp1-toolchain/lib in the
+        # The toolchain's find root leaves ${TOOLCHAIN_DIR}/lib in the
         # build-tree RPATH, a path that only exists in the container.
         -DCMAKE_SKIP_RPATH=ON
         "-Dfmt_DIR=$deps_prefix/lib/cmake/fmt"
@@ -1263,7 +1268,7 @@ build_easyrpg_core() {
         cp -f "$deps_src/inih/ini.h" "$deps_prefix/include/ini.h" || exit 1
 
         meson setup "$deps_build/pixman" "$deps_src/pixman" \
-            --cross-file "${CROSS_ROOT:-/opt/mlp1-toolchain}/etc/meson/cross-compilation.conf" \
+            --cross-file "${CROSS_ROOT:-${TOOLCHAIN_DIR:-/opt/xylem-toolchain}}/etc/meson/cross-compilation.conf" \
             --buildtype=release \
             --default-library=static \
             -Db_staticpic=true \
@@ -1277,16 +1282,21 @@ build_easyrpg_core() {
             -Dtimers=false || exit 1
         ninja -C "$deps_build/pixman" -j"$JOBS" install || exit 1
 
+        # ogg 1.3.5, vorbis 1.3.7 and opus 1.4 declare cmake_minimum_required
+        # below 3.5, which CMake 4+ rejects without an explicit policy floor.
         build_static_cmake_dependency "$deps_src/ogg" "$deps_build/ogg" "$deps_prefix" \
+            -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
             -DINSTALL_DOCS=OFF \
             -DINSTALL_PKG_CONFIG_MODULE=OFF \
             -DBUILD_TESTING=OFF || exit 1
         # libvorbis finds Ogg through its own module, not Ogg's package config.
         build_static_cmake_dependency "$deps_src/vorbis" "$deps_build/vorbis" "$deps_prefix" \
+            -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
             "-DOGG_INCLUDE_DIR=$deps_prefix/include" \
             "-DOGG_LIBRARY=$deps_prefix/lib/libogg.a" \
             -DBUILD_TESTING=OFF || exit 1
         build_static_cmake_dependency "$deps_src/opus" "$deps_build/opus" "$deps_prefix" \
+            -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
             -DOPUS_BUILD_PROGRAMS=OFF \
             -DOPUS_BUILD_TESTING=OFF \
             -DOPUS_INSTALL_PKG_CONFIG_MODULE=OFF || exit 1
@@ -1333,31 +1343,21 @@ build_easyrpg_core() {
             -o "$deps_build/resample.o" || exit 1
         "$(cross_ar)" rcs "$deps_prefix/lib/libspeexdsp.a" "$deps_build/resample.o" || exit 1
 
-        # Build stripped static ICU 73.2 using the host ICU 73.2 tools already
-        # bundled in the toolchain (which has no host gcc, so synthesize
-        # icu-cross with symlinks to /opt/mlp1-toolchain/{bin,sbin,lib}).
-        local cross_root="${CROSS_ROOT:-/opt/mlp1-toolchain}"
+        # Build stripped static ICU 73.2. Prefer building native ICU tools
+        # from the same pinned source with the host compiler; fall back to
+        # prebuilt ICU tools from the image only when host gcc/g++ are absent
+        # (the old mlp1-toolchain image had no host compiler).
+        local cross_root="${CROSS_ROOT:-${TOOLCHAIN_DIR:-/opt/xylem-toolchain}}"
         local icu_cross="$deps_build/icu-cross"
         local icu_build="$deps_build/icu"
         local icu_filter="$deps_build/icu-filter.json"
+        local host_cc="/usr/bin/gcc"
+        local host_cxx="/usr/bin/g++"
         local icu_tool
-        mkdir -p "$icu_cross/config" "$icu_cross/bin" "$icu_build" || exit 1
-        ln -sfn "$cross_root/lib" "$icu_cross/lib" || exit 1
-        for icu_tool in "$cross_root/bin"/* "$cross_root/sbin"/*; do
-            [[ -e "$icu_tool" ]] || continue
-            ln -sfn "$icu_tool" "$icu_cross/bin/$(basename "$icu_tool")" || exit 1
-        done
-        cat >"$icu_cross/config/icucross.inc" <<'EOF'
-CURR_FULL_DIR?=$(shell pwd | sed 's/ /\\ /g')
-EOF
-        cat >"$icu_cross/config/icucross.mk" <<'EOF'
-CROSS_ICU_VERSION=73.2
-TOOLEXEEXT=
-TOOLBINDIR=$(cross_buildroot)/bin
-TOOLLIBDIR=$(cross_buildroot)/lib
-INVOKE=LD_LIBRARY_PATH=$(TOOLLIBDIR):$(cross_buildroot)/stubdata:$(cross_buildroot)/tools/ctestfw:$$LD_LIBRARY_PATH
-PKGDATA_INVOKE=LD_LIBRARY_PATH=$(cross_buildroot)/stubdata:$(cross_buildroot)/tools/ctestfw:$(TOOLLIBDIR):$$LD_LIBRARY_PATH
-EOF
+        local -a icu_make_env=()
+        local -a missing_host_compilers=()
+        rm -rf "$icu_cross" "$icu_build" || exit 1
+        mkdir -p "$icu_cross" "$icu_build" || exit 1
         cat >"$icu_filter" <<'EOF'
 {
   "strategy": "subtractive",
@@ -1445,6 +1445,59 @@ EOF
   }
 }
 EOF
+        [[ -x "$host_cc" ]] || missing_host_compilers+=("$host_cc")
+        [[ -x "$host_cxx" ]] || missing_host_compilers+=("$host_cxx")
+        if [[ ${#missing_host_compilers[@]} -eq 0 ]]; then
+            (
+                cd "$icu_cross" || exit 1
+                env -i \
+                    PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+                    HOME="${HOME:-/tmp}" \
+                    TMPDIR="${TMPDIR:-/tmp}" \
+                    PYTHONUTF8=1 \
+                    CC="$host_cc" \
+                    CXX="$host_cxx" \
+                    CFLAGS="-O2" \
+                    CXXFLAGS="-O2" \
+                    ICU_DATA_FILTER_FILE="$icu_filter" \
+                    "$deps_src/icu/icu4c/source/configure" \
+                        --disable-extras \
+                        --disable-samples \
+                        --disable-tests \
+                        --disable-icuio \
+                        --disable-layoutex \
+                        --disable-dyload || exit 1
+                env -i \
+                    PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+                    HOME="${HOME:-/tmp}" \
+                    TMPDIR="${TMPDIR:-/tmp}" \
+                    PYTHONUTF8=1 \
+                    make -j"$JOBS" || exit 1
+            ) || exit 1
+        elif [[ -x "$cross_root/bin/pkgdata" && -x "$cross_root/bin/genrb" ]] \
+            && [[ -x "$cross_root/sbin/icupkg" || -x "$cross_root/bin/icupkg" ]]; then
+            mkdir -p "$icu_cross/config" "$icu_cross/bin" || exit 1
+            ln -sfn "$cross_root/lib" "$icu_cross/lib" || exit 1
+            for icu_tool in "$cross_root/bin"/* "$cross_root/sbin"/*; do
+                [[ -e "$icu_tool" ]] || continue
+                ln -sfn "$icu_tool" "$icu_cross/bin/$(basename "$icu_tool")" || exit 1
+            done
+            cat >"$icu_cross/config/icucross.inc" <<'EOF'
+CURR_FULL_DIR?=$(shell pwd | sed 's/ /\\ /g')
+EOF
+            cat >"$icu_cross/config/icucross.mk" <<'EOF'
+CROSS_ICU_VERSION=73.2
+TOOLEXEEXT=
+TOOLBINDIR=$(cross_buildroot)/bin
+TOOLLIBDIR=$(cross_buildroot)/lib
+INVOKE=LD_LIBRARY_PATH=$(TOOLLIBDIR):$(cross_buildroot)/stubdata:$(cross_buildroot)/tools/ctestfw:$$LD_LIBRARY_PATH
+PKGDATA_INVOKE=LD_LIBRARY_PATH=$(cross_buildroot)/stubdata:$(cross_buildroot)/tools/ctestfw:$(TOOLLIBDIR):$$LD_LIBRARY_PATH
+EOF
+            icu_make_env=(LD_LIBRARY_PATH="$cross_root/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}")
+        else
+            echo "easyrpg ICU cross-build requires host C/C++ compilers (missing: ${missing_host_compilers[*]}) and no prebuilt ICU tools exist in $cross_root" >&2
+            exit 1
+        fi
         (
             cd "$icu_build" || exit 1
             CC="$(cross_cc)" \
@@ -1469,10 +1522,8 @@ EOF
                 --disable-layoutex \
                 --disable-dyload \
                 --disable-tools || exit 1
-            LD_LIBRARY_PATH="$cross_root/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
-                make -j"$JOBS" || exit 1
-            LD_LIBRARY_PATH="$cross_root/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
-                make install || exit 1
+            env ${icu_make_env[@]+"${icu_make_env[@]}"} make -j"$JOBS" || exit 1
+            env ${icu_make_env[@]+"${icu_make_env[@]}"} make install || exit 1
             if [[ ! -f "$deps_prefix/lib/libicudata.a" ]] || [[ "$(wc -c < "$deps_prefix/lib/libicudata.a")" -lt 100000 ]]; then
                 echo "libicudata.a looks like stubdata instead of packaged ICU data" >&2
                 exit 1
@@ -1662,14 +1713,31 @@ build_mame_core() {
     local make_bin
     local mame_jobs="$JOBS"
     make_bin="$(make_tool)"
-    if ((mame_jobs > 4)); then
-        mame_jobs=4
+    # MAME_JOBS raises the limit on a machine with the memory for it.
+    if ((mame_jobs > ${MAME_JOBS:-4})); then
+        mame_jobs="${MAME_JOBS:-4}"
     fi
 
     fetch_libretro_super_core mame unix || return 1
 
     (
         cd "$src_dir" || exit 1
+        # MAME's makefiles and genie take the machine they run on, as uname
+        # names it, for the one they build for: on an x86-64 host the ARM
+        # compiler gets -m64. So uname answers here as it does on an ARM host.
+        uname_dir="$(mktemp -d)" || exit 1
+        trap 'rm -rf "$uname_dir"' EXIT
+        cat >"$uname_dir/uname" <<'UNAME' || exit 1
+#!/bin/sh
+case "$1" in
+-m) echo aarch64 ;;
+-p) echo unknown ;;
+-mps) echo "Linux aarch64 unknown" ;;
+*) exec /usr/bin/uname "$@" ;;
+esac
+UNAME
+        chmod 755 "$uname_dir/uname" || exit 1
+        PATH="$uname_dir:$PATH"
         "$make_bin" -f Makefile.libretro platform=unix \
             CC="$(cross_cc)" \
             CXX="$(cross_cxx)" \
@@ -1679,6 +1747,14 @@ build_mame_core() {
             OVERRIDE_CXX="$(cross_cxx)" \
             OVERRIDE_AR="$(cross_ar)" \
             clean || exit 1
+        # genie writes MAME's makefiles, so it runs here, not on the device. Built
+        # with the cross compiler it needs the device's glibc, which the image's
+        # own system may not have. The old toolchain image has no host gcc, and a
+        # glibc new enough to run the cross-built one.
+        if [[ -x /usr/bin/gcc ]]; then
+            "$make_bin" -C 3rdparty/genie/build/gmake.linux -f genie.make \
+                CC=/usr/bin/gcc CXX=/usr/bin/gcc AR=/usr/bin/ar ARCH= || exit 1
+        fi
         "$make_bin" -f Makefile.libretro platform=unix -j"$mame_jobs" \
             CC="$(cross_cc)" \
             CXX="$(cross_cxx)" \
@@ -1698,7 +1774,7 @@ verify_a55_compile_log() {
     read -r compile_count mcpu_count mtune_count a53_count < <(
         awk '
             # The toolchain may invoke the compiler by absolute path
-            # (/opt/mlp1-toolchain/bin/...), so match the basename anywhere.
+            # (${TOOLCHAIN_DIR}/bin/...), so match the basename anywhere.
             /(^|\/)aarch64-buildroot-linux-gnu-(gcc|g\+\+) / && /(^| )-c( |$)/ {
                 compile++
                 if (index($0, "-mcpu=cortex-a55")) mcpu++

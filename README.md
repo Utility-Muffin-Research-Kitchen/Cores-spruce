@@ -78,7 +78,7 @@ Outputs:
 
 ## MLP1 local builds
 
-MLP1 builds use the local `mlp1-toolchain` Docker image and stage libretro
+MLP1 builds use the local `xylem-toolchain` Docker image and stage libretro
 cores directly into the SD payload shape.
 
 Quick start:
