@@ -85,7 +85,7 @@ Quick start:
 
 ```sh
 ./build-mlp1.sh                  # genesis_plus_gx vertical slice
-./build-mlp1.sh --stock-parity   # all 32 stock-parity cores
+./build-mlp1.sh --stock-parity   # all 30 stock-parity cores
 ./build-mlp1.sh --spruce-all     # build generic Spruce cores, report deferred
 ```
 
@@ -120,18 +120,19 @@ Outputs:
 - Probe-only dependency closure: `output/mlp1/tools/lib/`
 
 `--stock-parity` includes a few repo-owned special builders, including
-`easyrpg`, `fake08`, `flycast`, `gpsp`, `mame`, `mgba`, `mupen64plus_next`,
-`swanstation`, and `yabasanshiro`, in addition to generic `libretro-super`
-cores. The gpSP lane checks out its pinned upstream commit and builds with
-`platform=arm64`, enabling the core's ARM64 dynamic recompiler.
+`easyrpg`, `fake08`, `flycastrophe`, `gpsp`, `mame`, `mgba`, `mupen64plus_next`,
+and `swanstation`, in addition to generic `libretro-super` cores. The gpSP lane
+checks out its pinned upstream commit and builds with `platform=arm64`, enabling
+the core's ARM64 dynamic recompiler.
 
 The mGBA lane builds from its own pinned checkout with CMake. Upstream deleted
 `Makefile.libretro`, so the `libretro-super` rule for this core no longer works;
 because that rule's failure is not fatal, the generic lane used to re-copy the
 previous build's `.so` and report it as `built`. Every stock-parity source URL,
 full commit, checkout path, and recipe identity is pinned in
-`config/mlp1-core-lock.json`; the build fails rather than falling back to a
-branch if a pin cannot be resolved. The dedicated lanes record
+`config/mlp1-core-lock.json` (with `flycastrophe` delegating its pins to
+`config/mlp1-flycastrophe.lock.json`); the build fails rather than falling back
+to a branch if a pin cannot be resolved. The dedicated lanes record
 `source_url`, `source_commit`, and `build_lane` in the JSON report.
 
 A lock entry can also pin `dependencies`: libraries a dedicated lane builds from
@@ -176,58 +177,31 @@ from a ZIP or 7z that path is `<archive>#<member>`. The patch drops the
 `#<member>` part, so `Game.zip` saves to `Game.eep` beside RetroArch's
 `Game.state` instead of `Game.zip#Game.eep`.
 
-### FlyCast Fast UMRK (April 2022 Flycast, PGO)
+### Flycastrophe (PGO)
 
-`flycast_fast_umrk` is an additional MLP1 Dreamcast core: the pinned April 2022
-Flycast source plus `patches/mlp1/flycast_fast_umrk.patch` (cached texture
-anisotropy, one final texture min-filter assignment, lazy common-uniform shader
-updates, the MLP1 old-Makefile lane, the GLSM `rglGetString` return fix, ARM7
-LTO visibility attributes and the instrumentation exclusions), built with
-Cortex-A55 tuning, LTO and a frozen profile-guided optimization dataset. The
-existing `flycast` pin and the standalone emulator are untouched; this is a
-third choice, not a replacement.
+`flycastrophe` is Leaf's MLP1 Dreamcast core, replacing `flycast` and
+`flycast_fast_umrk`. All of its pins (source commit, submodules, CMake and
+compiler flags, PGO profile hash, `NEEDED` list, and expected artifact SHA-256)
+live in `config/mlp1-flycastrophe.lock.json`. The frozen PGO profile is stored
+at `profiles/mlp1/flycastrophe/profile.tar.gz`, and its repo-owned metadata is
+at `info/mlp1/flycastrophe_libretro.info`.
 
-The lane runs the old root `Makefile` rather than the current Flycast CMake
-lane, from its own checkout (`workdir/src/flycast-fast-umrk`), and keeps its
-profile data in `workdir/pgo/flycast-fast-umrk`. Its contract lives in
-`profiles/mlp1/flycast_fast_umrk/`: source commit, patched-source identity,
-managed patch and dedicated recipe hashes, toolchain image digest, canonical
-container paths, phase flags, exclusions and the training record. `make check`
-exercises the contract, the cache fingerprinting, the compile-log audit and the
-training command.
+The recipe lives in `scripts/mlp1-flycastrophe-recipe.sh`
+(`build_flycastrophe_core`) and runs inside Cores-spruce's normal
+`xylem-toolchain` container. It checks the profile's SHA-256 and trained commit,
+fetches the pinned source commit and submodules, unpacks the profile into
+`/tmp/pgo`, and builds from `/tmp/src` into `/tmp/build` with Ninja so GCC's
+profile paths match the Flycastrophe package's build byte for byte. Before
+staging the core, it strips with `--strip-unneeded` and checks both `NEEDED`
+and the final SHA-256 against the lock.
 
-```sh
-./build-mlp1.sh flycast_fast_umrk                 # profile-use build from the frozen dataset
-./build-mlp1.sh --flycast-fast-umrk-profile-gen   # maintainer-only instrumented training core
-make check                                        # host fixtures and focused checks
-```
-
-You don't need a toolchain override for Fast. The builder selects the immutable
-`toolchain.image_ref` from its profile manifest, pulls that exact image if it's
-missing, and checks its image ID before running. `TOOLCHAIN_IMAGE` controls the
-other cores only. Mixed and aggregate builds run Fast in its pinned container
-first, then combine its verified result with the other cores' normal build.
-Leaf's stock-parity cache check uses the same per-core fingerprint, so changing
-the generic toolchain doesn't invalidate Fast or require a global retag.
-
-The generation/use recipe lives in
-`scripts/mlp1-flycast-fast-umrk-recipe.sh`. Changes to shared orchestration no
-longer invalidate its PGO contract. The extraction preserved the source patch,
-flags and frozen dataset; it didn't retrain the profile. Bare and mixed builds
-reproduced the previously device-qualified artifact SHA-256
-`5061855fe0b393f578c553f1d8d0378eea63f59110e4ca72052ea3ef30d907eb`.
-That is artifact equivalence, not a new device test or qualification of other
-runtime/configuration changes.
-
-Its `.info` file is repo-owned (`info/mlp1/flycast_fast_umrk_libretro.info`)
-because libretro-super ships no metadata for a core it does not build. The
-probed `retro_get_system_info().library_name` is `FlyCast Fast UMRK`, which is
-also the core's config folder, so its options stay isolated from the other
-Flycast choices. Training is an explicit maintainer operation: see
-[`profiles/mlp1/flycast_fast_umrk/README.md`](profiles/mlp1/flycast_fast_umrk/README.md)
-for the generation build, the owned device training command and the freeze
-command. Until that dataset is frozen, the lane fails with an actionable message
-and `--stock-parity` reports the core as a cache miss.
+Training a new profile happens in the Flycastrophe package repository, not in
+Cores-spruce. See
+[`profiles/mlp1/flycastrophe/README.md`](profiles/mlp1/flycastrophe/README.md)
+for the repin checklist. `flycastrophe`'s cache fingerprint tracks its lock
+file, profile archive, recipe, `.info` file, and toolchain image, while edits
+to shared orchestration in `build-mlp1.sh` do not invalidate it. The normal
+probe records `library_name` as `Flycastrophe`.
 
 Every lane's previously staged core is removed before its build runs, so a lane
 that produces nothing is reported as `failed`, never as `built`. If a build
@@ -264,20 +238,14 @@ core arguments always build the requested cores and update only their cache
 entries. Their reports are written to `targeted-build-report.txt` and
 `targeted-build-report.json`, leaving the canonical full report untouched.
 
-Mupen64Plus-Next and YabaSanshiro apply repo-managed patches that add a
-dedicated `mlp1_a55_gles3` upstream Makefile platform. Each copies its former
-A53 lane's AArch64 dynarec, GLES3/EGL, linker, and assembly choices while
-changing only CPU tuning to `-mcpu=cortex-a55 -mtune=cortex-a55`. Actual compile
-commands are retained under `output/mlp1/logs/`. A build row becomes
-`a55-contract` only after every captured compiler command contains both A55
-flags, none contains an A53 override, and the core-specific graphics, dynarec,
-and ARM64 assembly markers remain present.
-
-YabaSanshiro's patch also lays out the Saturn face buttons for a four-button
-handheld. Upstream puts the Saturn's A, B and C on B, A and L1; the patch puts
-them on Y, B and A, in the same order as on a Saturn pad, and X, Y and Z on L1,
-X and R1. Yabadabadoo-pak's core uses the same layout, so switching a game
-between the two cores doesn't move its buttons.
+Mupen64Plus-Next applies a repo-managed patch that adds a dedicated
+`mlp1_a55_gles3` upstream Makefile platform. It copies its former A53 lane's
+AArch64 dynarec, GLES3/EGL, linker, and assembly choices while changing only CPU
+tuning to `-mcpu=cortex-a55 -mtune=cortex-a55`. Actual compile commands are
+retained under `output/mlp1/logs/`. A build row becomes `a55-contract` only
+after every captured compiler command contains both A55 flags, none contains an
+A53 override, and the core-specific graphics, dynarec, and ARM64 assembly
+markers remain present.
 
 `--spruce-all` builds the generic `libretro-super` subset and the local
 dedicated lanes, then records unported Spruce cores as deferred. Use the script
