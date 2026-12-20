@@ -234,7 +234,9 @@ build_flycastrophe_core() {
     local build_rc=0
     (
         if [[ "${IN_MLP1_CONTAINER:-0}" == "1" ]]; then
-            git config --global --add safe.directory "*" || exit 1
+            # From /: in a git worktree the mounted .git file names a folder that
+            # only exists outside the container, and git stops at it.
+            git -C / config --global --add safe.directory "*" || exit 1
         fi
         cp -a "$src_dir" "$build_src" || exit 1
         tar -xzf "$profile_tar" -C "$pgo_in" || exit 1
