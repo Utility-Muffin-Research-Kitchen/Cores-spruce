@@ -1,8 +1,8 @@
 diff --git a/Makefile b/Makefile
-index 465ab0a7..d0355b09 100644
+index ce235197..6d927cae 100644
 --- a/Makefile
 +++ b/Makefile
-@@ -31,7 +31,7 @@ endif
+@@ -26,7 +26,7 @@ endif
  ifneq (,$(findstring unix,$(platform)))
     TARGET := $(TARGET_NAME)_libretro.so
     fpic := -fPIC
@@ -12,10 +12,10 @@ index 465ab0a7..d0355b09 100644
     SHARED := -shared -Wl,--version-script=$(CORE_DIR)/libretro/link.T -Wl,--gc-sections
     ifneq ($(findstring Haiku,$(shell uname -s)),)
 diff --git a/libretro/libretro-core.c b/libretro/libretro-core.c
-index 95a0192d..05826c85 100644
+index 763efefc..9b7ae3a7 100644
 --- a/libretro/libretro-core.c
 +++ b/libretro/libretro-core.c
-@@ -699,11 +699,23 @@ static bool is_hdf_rdb(const char *path)
+@@ -700,11 +700,23 @@ static bool is_hdf_rdb(const char *path)
  static void retro_set_paths(void)
  {
     const char *system_dir = NULL;
@@ -39,3 +39,268 @@ index 95a0192d..05826c85 100644
     }
  
     const char *content_dir = NULL;
+@@ -5604,7 +5616,7 @@ static void retro_config_kickstart(void)
+    else
+    {
+       log_cb(RETRO_LOG_ERROR, "Kickstart ROM \"%s\" not found!\n", path_basename(kickstart));
+-      snprintf(retro_message_msg, sizeof(retro_message_msg), "Kickstart ROM '%s' not found!", path_basename(kickstart));
++      snprintf(retro_message_msg, sizeof(retro_message_msg), "Kickstart ROM '%s' not found! Put it in BIOS/puae", path_basename(kickstart));
+       retro_message = true;
+    }
+ 
+@@ -5669,7 +5681,7 @@ static void retro_config_kickstart(void)
+          else
+          {
+             log_cb(RETRO_LOG_ERROR, "Kickstart extended ROM \"%s\" not found!\n", path_basename(kickstart_ext));
+-            snprintf(retro_message_msg, sizeof(retro_message_msg), "Kickstart extended ROM \"%s\" not found!", path_basename(kickstart_ext));
++            snprintf(retro_message_msg, sizeof(retro_message_msg), "Kickstart extended ROM \"%s\" not found! Put it in BIOS/puae", path_basename(kickstart_ext));
+             retro_message = true;
+          }
+       }
+@@ -6311,6 +6323,9 @@ static bool retro_create_config(void)
+       }
+    }
+ 
++   /* The first disk's own name in an archive, which may carry the AGA tag */
++   char zip_first_disk[RETRO_PATH_MAX] = {0};
++
+    if (!string_is_empty(full_path) && (path_is_valid(full_path) || path_is_directory(full_path)))
+    {
+       /* Extract ZIP for examination */
+@@ -6342,6 +6357,7 @@ static bool retro_create_config(void)
+          int zip_m3u_num = 0;
+ 
+          RDIR *zip_dir;
++         lift_floppies(retro_temp_directory);
+          zip_dir = retro_opendir(retro_temp_directory);
+          char *zip_lastfile = {0};
+          while (retro_readdir(zip_dir))
+@@ -6411,7 +6427,8 @@ static bool retro_create_config(void)
+                   snprintf(full_path, sizeof(full_path), "%s%s%s", retro_temp_directory, DIR_SEP_STR, browsed_file);
+                break;
+             case 1: /* Generated playlist */
+-               qsort(zip_m3u_list, zip_m3u_num, RETRO_PATH_MAX, qstrcmp);
++               sort_disk_images(zip_m3u_list, zip_m3u_num);
++               strlcpy(zip_first_disk, zip_m3u_list[0], sizeof(zip_first_disk));
+                zip_m3u = fopen(zip_m3u_path, "w");
+                if (zip_m3u)
+                {
+@@ -6482,7 +6499,8 @@ static bool retro_create_config(void)
+                log_cb(RETRO_LOG_INFO, "Found \"(A500)\" in: \"%s\".\n", full_path);
+                retro_config_preset("A500");
+             }
+-            else if (strstr(full_path, "AGA") || strstr(full_path, "AmigaCD") || strstr(full_path, "CD32"))
++            else if (strstr(full_path, "AGA") || strstr(full_path, "AmigaCD") || strstr(full_path, "CD32")
++                  || strstr(zip_first_disk, "(AGA)"))
+             {
+                log_cb(RETRO_LOG_INFO, "Found \"AGA\" or \"AmigaCD\" or \"CD32\" in: \"%s\".\n", full_path);
+                /* Change to A1200 only if not already with AGA, and prevent overriding non-fast RAM preset */
+diff --git a/libretro/libretro-dc.c b/libretro/libretro-dc.c
+index e9aa2e8f..79b48307 100644
+--- a/libretro/libretro-dc.c
++++ b/libretro/libretro-dc.c
+@@ -255,6 +255,7 @@ bool dc_replace_file(dc_storage* dc, int index, const char* filename)
+          int zip_m3u_num = 0;
+ 
+          RDIR *zip_dir;
++         lift_floppies(retro_temp_directory);
+          zip_dir = retro_opendir(retro_temp_directory);
+          while (retro_readdir(zip_dir))
+          {
+@@ -298,7 +299,7 @@ bool dc_replace_file(dc_storage* dc, int index, const char* filename)
+                }
+                else
+                {
+-                  qsort(zip_m3u_list, zip_m3u_num, RETRO_PATH_MAX, qstrcmp);
++                  sort_disk_images(zip_m3u_list, zip_m3u_num);
+                   zip_m3u = fopen(zip_m3u_path, "w");
+                   if (zip_m3u)
+                   {
+diff --git a/libretro/libretro-glue.c b/libretro/libretro-glue.c
+index 7cf21582..521ee520 100644
+--- a/libretro/libretro-glue.c
++++ b/libretro/libretro-glue.c
+@@ -1460,6 +1460,122 @@ int qstrcmp(const void *a, const void *b)
+    return sensible_strcmp(pa, pb);
+ }
+ 
++/* "(Disk 2 of 3)" -> 3, but 1 with "(Boot)" too, and 0 without a disk tag */
++static int disk_tag_order(const char *name)
++{
++   bool boot = strstr(name, "(Boot)") != NULL;
++
++   for (; *name; name++)
++   {
++      int number = 0;
++      if (     name[0] == '('
++            && (!strncasecmp(name + 1, "disk ", 5) || !strncasecmp(name + 1, "disc ", 5))
++            && sscanf(name + 6, "%d of", &number) == 1
++            && strstr(name + 6, " of "))
++         return boot ? 1 : number + 1;
++   }
++   return 0;
++}
++
++/* By name, then by disk tag when every image has its own: other tags in the
++ * names must not put disk 2 before disk 1, and the boot disk goes first */
++void sort_disk_images(void *names, int count)
++{
++   char (*list)[RETRO_PATH_MAX] = names;
++   char swap[RETRO_PATH_MAX];
++
++   qsort(list, count, RETRO_PATH_MAX, qstrcmp);
++
++   for (int i = 0; i < count; i++)
++   {
++      if (disk_tag_order(list[i]) < 1)
++         return;
++      for (int j = 0; j < i; j++)
++         if (disk_tag_order(list[i]) == disk_tag_order(list[j]))
++            return;
++   }
++
++   for (int i = 1; i < count; i++)
++      for (int j = i; j > 0 && disk_tag_order(list[j]) < disk_tag_order(list[j - 1]); j--)
++      {
++         memcpy(swap, list[j], RETRO_PATH_MAX);
++         memcpy(list[j], list[j - 1], RETRO_PATH_MAX);
++         memcpy(list[j - 1], swap, RETRO_PATH_MAX);
++      }
++}
++
++/* Counts the floppy images under a folder; false when it holds anything that
++ * must stay where it is. With a target, moves the images there. */
++static bool scan_floppies(const char *path, const char *target, int *count)
++{
++   bool floppies_only = true;
++   RDIR *dir          = retro_opendir(path);
++   if (dir == NULL)
++      return false;
++
++   while (retro_readdir(dir))
++   {
++      char file[RETRO_PATH_MAX];
++      char moved[RETRO_PATH_MAX];
++      const char *name = retro_dirent_get_name(dir);
++
++      if (name[0] == '.')
++         continue;
++
++      snprintf(file, sizeof(file), "%s%s%s", path, DIR_SEP_STR, name);
++
++      if (path_is_directory(file))
++      {
++         if (!scan_floppies(file, target, count))
++            floppies_only = false;
++         continue;
++      }
++
++      switch (dc_get_image_type(file))
++      {
++         case DC_IMAGE_TYPE_FLOPPY:
++            (*count)++;
++            if (target)
++            {
++               snprintf(moved, sizeof(moved), "%s%s%s", target, DIR_SEP_STR, name);
++               if (!path_is_valid(moved) && !filestream_rename(file, moved))
++                  log_cb(RETRO_LOG_INFO, "Unpacked disk: %s\n", moved);
++            }
++            break;
++         case DC_IMAGE_TYPE_CD:
++         case DC_IMAGE_TYPE_HD:
++         case DC_IMAGE_TYPE_WHDLOAD:
++            floppies_only = false;
++            break;
++         default:
++            if (strendswith(file, "m3u"))
++               floppies_only = false;
++            break;
++      }
++   }
++
++   retro_closedir(dir);
++   return floppies_only;
++}
++
++/* An unpacked archive with its floppy images in a folder is a floppy game, not
++ * a hard drive. One with WHDLoad, hard drive or CD files stays as it is. */
++void lift_floppies(const char *path)
++{
++   int count = 0;
++   RDIR *dir = retro_opendir(path);
++   if (dir == NULL)
++      return;
++
++   while (retro_readdir(dir))
++      if (dc_get_image_type(retro_dirent_get_name(dir)) == DC_IMAGE_TYPE_FLOPPY)
++         count++;
++   retro_closedir(dir);
++
++   if (count == 0 && scan_floppies(path, NULL, &count) && count > 0)
++      scan_floppies(path, path, &count);
++}
++
+ int retro_remove(const char *path)
+ {
+ #if defined(_WIN32) && !defined(LEGACY_WIN32)
+@@ -1833,7 +1949,10 @@ void zip_uncompress(const char *in, const char *out, char *lastfile)
+          p++;
+       }
+ 
+-      if ((*filename_withoutpath) == '\0')
++      /* Nothing may unpack outside the target folder */
++      if (!strncmp(filename_inzip, "../", 3) || strstr(filename_inzip, "/../"))
++         log_cb(RETRO_LOG_WARN, "Unzip: Skipping %s\n", filename_inzip);
++      else if ((*filename_withoutpath) == '\0')
+       {
+          log_cb(RETRO_LOG_INFO, "Mkdir: %s\n", filename_withpath);
+          path_mkdir(filename_withpath);
+@@ -1862,6 +1981,16 @@ void zip_uncompress(const char *in, const char *out, char *lastfile)
+ 
+          if ((skip == 0) && (err == UNZ_OK))
+          {
++            /* An archive need not list a folder before its files, or at all */
++            if (filename_withoutpath != filename_inzip)
++            {
++               char parent[512];
++               snprintf(parent, sizeof(parent), "%s", filename_withpath);
++               path_basedir(parent);
++               if (!path_is_directory(parent))
++                  path_mkdir(parent);
++            }
++
+             fout = fopen(write_filename, "wb");
+             if (fout == NULL)
+                log_cb(RETRO_LOG_ERROR, "Unzip: Error opening %s\n", write_filename);
+diff --git a/libretro/libretro-glue.h b/libretro/libretro-glue.h
+index ce3c897a..ccaed18e 100644
+--- a/libretro/libretro-glue.h
++++ b/libretro/libretro-glue.h
+@@ -290,6 +290,8 @@ int make_hdf (char *hdf_path, char *hdf_size, char *device_name);
+ 
+ /* Misc */
+ int qstrcmp(const void *a, const void *b);
++void sort_disk_images(void *names, int count);
++void lift_floppies(const char *path);
+ int retro_remove(const char *path);
+ int remove_recurse(const char *path);
+ int fcopy(const char *src, const char *dst);
+diff --git a/sources/src/newcpu.c b/sources/src/newcpu.c
+index 20ba01b3..295fffc1 100644
+--- a/sources/src/newcpu.c
++++ b/sources/src/newcpu.c
+@@ -5085,6 +5085,14 @@ void m68k_go (int may_quit)
+ 
+ 		if (regs.halted) {
+ 			cpu_halt (regs.halted);
++#ifdef __LIBRETRO__
++			/* The frame still has to end, or retro_run() never returns */
++			if (libretro_frame_end)
++			{
++				libretro_frame_end = false;
++				return 0;
++			}
++#endif
+ 			continue;
+ 		}
+ #if 0
