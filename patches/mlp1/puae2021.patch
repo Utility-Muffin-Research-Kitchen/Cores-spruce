@@ -12,7 +12,7 @@ index ce235197..6d927cae 100644
     SHARED := -shared -Wl,--version-script=$(CORE_DIR)/libretro/link.T -Wl,--gc-sections
     ifneq ($(findstring Haiku,$(shell uname -s)),)
 diff --git a/libretro/libretro-core.c b/libretro/libretro-core.c
-index 763efefc..84466c8b 100644
+index 763efefc..9b7ae3a7 100644
 --- a/libretro/libretro-core.c
 +++ b/libretro/libretro-core.c
 @@ -700,11 +700,23 @@ static bool is_hdf_rdb(const char *path)
@@ -39,6 +39,24 @@ index 763efefc..84466c8b 100644
     }
  
     const char *content_dir = NULL;
+@@ -5604,7 +5616,7 @@ static void retro_config_kickstart(void)
+    else
+    {
+       log_cb(RETRO_LOG_ERROR, "Kickstart ROM \"%s\" not found!\n", path_basename(kickstart));
+-      snprintf(retro_message_msg, sizeof(retro_message_msg), "Kickstart ROM '%s' not found!", path_basename(kickstart));
++      snprintf(retro_message_msg, sizeof(retro_message_msg), "Kickstart ROM '%s' not found! Put it in BIOS/puae", path_basename(kickstart));
+       retro_message = true;
+    }
+ 
+@@ -5669,7 +5681,7 @@ static void retro_config_kickstart(void)
+          else
+          {
+             log_cb(RETRO_LOG_ERROR, "Kickstart extended ROM \"%s\" not found!\n", path_basename(kickstart_ext));
+-            snprintf(retro_message_msg, sizeof(retro_message_msg), "Kickstart extended ROM \"%s\" not found!", path_basename(kickstart_ext));
++            snprintf(retro_message_msg, sizeof(retro_message_msg), "Kickstart extended ROM \"%s\" not found! Put it in BIOS/puae", path_basename(kickstart_ext));
+             retro_message = true;
+          }
+       }
 @@ -6311,6 +6323,9 @@ static bool retro_create_config(void)
        }
     }

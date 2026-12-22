@@ -36,6 +36,11 @@ class Mlp1PuaePatchTest(unittest.TestCase):
             # Folders are made for an entry, so an entry must not leave the target.
             self.assertIn('+         log_cb(RETRO_LOG_WARN, "Unzip: Skipping %s\\n", filename_inzip);', patch)
 
+    def test_a_missing_kickstart_message_names_the_folder(self) -> None:
+        for core in ("puae", "puae2021"):
+            patch = (REPO_ROOT / f"patches/mlp1/{core}.patch").read_text(encoding="utf-8")
+            self.assertEqual(patch.count("not found! Put it in BIOS/puae"), 2)
+
     def test_build_normalizes_pinned_core_info_for_raw_images(self) -> None:
         build = (REPO_ROOT / "build-mlp1.sh").read_text(encoding="utf-8")
         self.assertIn("s/fdi|ipf/fdi|raw|ipf/", build)
