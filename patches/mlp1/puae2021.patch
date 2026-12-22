@@ -1,8 +1,8 @@
 diff --git a/Makefile b/Makefile
-index 465ab0a7..d0355b09 100644
+index ce235197..6d927cae 100644
 --- a/Makefile
 +++ b/Makefile
-@@ -31,7 +31,7 @@ endif
+@@ -26,7 +26,7 @@ endif
  ifneq (,$(findstring unix,$(platform)))
     TARGET := $(TARGET_NAME)_libretro.so
     fpic := -fPIC
@@ -12,10 +12,10 @@ index 465ab0a7..d0355b09 100644
     SHARED := -shared -Wl,--version-script=$(CORE_DIR)/libretro/link.T -Wl,--gc-sections
     ifneq ($(findstring Haiku,$(shell uname -s)),)
 diff --git a/libretro/libretro-core.c b/libretro/libretro-core.c
-index 95a0192d..05826c85 100644
+index 763efefc..8239b3cf 100644
 --- a/libretro/libretro-core.c
 +++ b/libretro/libretro-core.c
-@@ -699,11 +699,23 @@ static bool is_hdf_rdb(const char *path)
+@@ -700,11 +700,23 @@ static bool is_hdf_rdb(const char *path)
  static void retro_set_paths(void)
  {
     const char *system_dir = NULL;
@@ -39,3 +39,22 @@ index 95a0192d..05826c85 100644
     }
  
     const char *content_dir = NULL;
+diff --git a/sources/src/newcpu.c b/sources/src/newcpu.c
+index 20ba01b3..295fffc1 100644
+--- a/sources/src/newcpu.c
++++ b/sources/src/newcpu.c
+@@ -5085,6 +5085,14 @@ void m68k_go (int may_quit)
+ 
+ 		if (regs.halted) {
+ 			cpu_halt (regs.halted);
++#ifdef __LIBRETRO__
++			/* The frame still has to end, or retro_run() never returns */
++			if (libretro_frame_end)
++			{
++				libretro_frame_end = false;
++				return 0;
++			}
++#endif
+ 			continue;
+ 		}
+ #if 0

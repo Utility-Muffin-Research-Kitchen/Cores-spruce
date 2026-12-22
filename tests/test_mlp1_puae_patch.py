@@ -19,6 +19,12 @@ class Mlp1PuaePatchTest(unittest.TestCase):
             patch = (REPO_ROOT / f"patches/mlp1/{core}.patch").read_text(encoding="utf-8")
             self.assertIn("+   LDFLAGS += -lm -lpthread", patch)
 
+    def test_a_halted_cpu_still_ends_the_frame(self) -> None:
+        # Only puae2021 has this loop; puae ends the frame by itself.
+        patch = (REPO_ROOT / "patches/mlp1/puae2021.patch").read_text(encoding="utf-8")
+        halt = patch.split(" \t\t\tcpu_halt (regs.halted);\n", 1)[1]
+        self.assertIn("+\t\t\t\tlibretro_frame_end = false;\n+\t\t\t\treturn 0;\n", halt)
+
     def test_build_normalizes_pinned_core_info_for_raw_images(self) -> None:
         build = (REPO_ROOT / "build-mlp1.sh").read_text(encoding="utf-8")
         self.assertIn("s/fdi|ipf/fdi|raw|ipf/", build)
