@@ -51,6 +51,7 @@ MLP1_BUILD_PROFILE="${MLP1_BUILD_PROFILE:-release}"
 . "$REPO_ROOT/scripts/mlp1-flycastrophe-recipe.sh"
 STOCK_PARITY_CORES=(
     arq_gba
+    arq_n64
     mednafen_ngp
     mednafen_pce_fast
     mednafen_wswan
@@ -1106,21 +1107,24 @@ build_mgba_core() {
 
 }
 
-# arqGBA carries its shared code (arqulators) as a submodule, which
-# prepare_locked_core initializes at the commit the pinned tree records. Its
-# info file is upstream's own, copied to info/mlp1 because libretro-super does
-# not carry it, so refuse a copy that no longer matches the pin.
-build_arq_gba_core() {
-    local src_dir="$CORES_WORKDIR/src/arq_gba"
+# The Arqulation cores (arqGBA, arqN64) carry their shared code (arqulators) as
+# a submodule, which prepare_locked_core initializes at the commit the pinned
+# tree records. Their info files are upstream's own, copied to info/mlp1 because
+# libretro-super does not carry them, so refuse a copy that no longer matches
+# the pin.
+build_arqulation_core() {
+    local core="$1"
+    local src_dir="$CORES_WORKDIR/src/$core"
     local build_dir="$src_dir/build"
     local -a cmake_args=()
-    prepare_locked_core arq_gba || return 1
+    prepare_locked_core "$core" || return 1
 
-    if ! cmp -s "$src_dir/libretro/arq_gba_libretro.info" \
-        "$MLP1_INFO_SOURCE_DIR/arq_gba_libretro.info"; then
-        echo "info/mlp1/arq_gba_libretro.info differs from the pinned arqGBA's own" >&2
+    if ! cmp -s "$src_dir/libretro/${core}_libretro.info" \
+        "$MLP1_INFO_SOURCE_DIR/${core}_libretro.info"; then
+        echo "info/mlp1/${core}_libretro.info differs from the pinned core's own" >&2
         return 1
     fi
+    apply_mlp1_core_patch "$core" "$src_dir" || return 1
 
     cmake_args=(-S "$src_dir" -B "$build_dir" -DCMAKE_BUILD_TYPE=Release)
     if [[ -n "${CMAKE_TOOLCHAIN_FILE:-}" ]]; then
@@ -1128,9 +1132,21 @@ build_arq_gba_core() {
     fi
 
     rm -rf "$build_dir"
-    CC="$(cross_cc)" CXX="$(cross_cxx)" cmake "${cmake_args[@]}" || return 1
-    cmake --build "$build_dir" --target arq_gba_libretro -j"$JOBS" || return 1
-    cp -f "$build_dir/arq_gba_libretro.so" "$CORES_OUTPUT_DIR/arq_gba_libretro.so" || return 1
+    (
+        # arqN64 also builds a shader tool to run here, with a CMake of its own.
+        # The toolchain file and the toolchain's own `cc` on PATH would make
+        # that tool a device binary, so this build names the device's compilers
+        # and leaves both out.
+        CC="$(command -v "$(cross_cc)")" CXX="$(command -v "$(cross_cxx)")"
+        export CC CXX
+        unset CMAKE_TOOLCHAIN_FILE
+        if [[ -n "${TOOLCHAIN_DIR:-}" ]]; then
+            PATH="${PATH//"$TOOLCHAIN_DIR/bin:"/}"
+        fi
+        cmake "${cmake_args[@]}" &&
+            cmake --build "$build_dir" --target "${core}_libretro" -j"$JOBS"
+    ) || return 1
+    cp -f "$build_dir/${core}_libretro.so" "$CORES_OUTPUT_DIR/${core}_libretro.so" || return 1
 }
 
 # Configure, build and install one CMake library as a static, position
@@ -1830,7 +1846,7 @@ core_build_lane() {
         gpsp)
             printf 'custom-arm64'
             ;;
-        arq_gba|mgba)
+        arq_gba|arq_n64|mgba)
             printf 'custom-cmake'
             ;;
         flycastrophe)
@@ -1848,7 +1864,7 @@ core_tuning_status() {
         mupen64plus_next)
             printf 'a55-pending-command-proof'
             ;;
-        arq_gba|gpsp)
+        arq_gba|arq_n64|gpsp)
             printf 'arm64-dynarec'
             ;;
         np2kai)
@@ -1918,8 +1934,8 @@ build_one_core() {
 
     local build_status=1
     case "$core" in
-        arq_gba)
-            build_arq_gba_core && build_status=0
+        arq_gba|arq_n64)
+            build_arqulation_core "$core" && build_status=0
             ;;
         easyrpg)
             build_easyrpg_core && build_status=0
