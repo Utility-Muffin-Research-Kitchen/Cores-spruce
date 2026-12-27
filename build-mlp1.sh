@@ -50,6 +50,7 @@ MLP1_BUILD_PROFILE="${MLP1_BUILD_PROFILE:-release}"
 # shellcheck source=scripts/mlp1-flycastrophe-recipe.sh
 . "$REPO_ROOT/scripts/mlp1-flycastrophe-recipe.sh"
 STOCK_PARITY_CORES=(
+    arq_gba
     mednafen_ngp
     mednafen_pce_fast
     mednafen_wswan
@@ -1105,6 +1106,33 @@ build_mgba_core() {
 
 }
 
+# arqGBA carries its shared code (arqulators) as a submodule, which
+# prepare_locked_core initializes at the commit the pinned tree records. Its
+# info file is upstream's own, copied to info/mlp1 because libretro-super does
+# not carry it, so refuse a copy that no longer matches the pin.
+build_arq_gba_core() {
+    local src_dir="$CORES_WORKDIR/src/arq_gba"
+    local build_dir="$src_dir/build"
+    local -a cmake_args=()
+    prepare_locked_core arq_gba || return 1
+
+    if ! cmp -s "$src_dir/libretro/arq_gba_libretro.info" \
+        "$MLP1_INFO_SOURCE_DIR/arq_gba_libretro.info"; then
+        echo "info/mlp1/arq_gba_libretro.info differs from the pinned arqGBA's own" >&2
+        return 1
+    fi
+
+    cmake_args=(-S "$src_dir" -B "$build_dir" -DCMAKE_BUILD_TYPE=Release)
+    if [[ -n "${CMAKE_TOOLCHAIN_FILE:-}" ]]; then
+        cmake_args+=("-DCMAKE_TOOLCHAIN_FILE=$CMAKE_TOOLCHAIN_FILE")
+    fi
+
+    rm -rf "$build_dir"
+    CC="$(cross_cc)" CXX="$(cross_cxx)" cmake "${cmake_args[@]}" || return 1
+    cmake --build "$build_dir" --target arq_gba_libretro -j"$JOBS" || return 1
+    cp -f "$build_dir/arq_gba_libretro.so" "$CORES_OUTPUT_DIR/arq_gba_libretro.so" || return 1
+}
+
 # Configure, build and install one CMake library as a static, position
 # independent archive into a recipe's private prefix.
 build_static_cmake_dependency() {
@@ -1802,7 +1830,7 @@ core_build_lane() {
         gpsp)
             printf 'custom-arm64'
             ;;
-        mgba)
+        arq_gba|mgba)
             printf 'custom-cmake'
             ;;
         flycastrophe)
@@ -1820,7 +1848,7 @@ core_tuning_status() {
         mupen64plus_next)
             printf 'a55-pending-command-proof'
             ;;
-        gpsp)
+        arq_gba|gpsp)
             printf 'arm64-dynarec'
             ;;
         np2kai)
@@ -1890,6 +1918,9 @@ build_one_core() {
 
     local build_status=1
     case "$core" in
+        arq_gba)
+            build_arq_gba_core && build_status=0
+            ;;
         easyrpg)
             build_easyrpg_core && build_status=0
             ;;

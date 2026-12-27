@@ -2,6 +2,7 @@
   "version": 1,
   "platform": "mlp1",
   "cores": {
+    "arq_gba": {"url": "https://github.com/Arqulation/arqGBA.git", "commit": "06ce1ec11cfb9dccd05b7ca287f622b181f3310a", "checkout": "arq_gba", "recipe": "arq-gba-cmake-v1"},
     "mednafen_ngp": {"url": "https://github.com/libretro/beetle-ngp-libretro.git", "commit": "a50d5ac288a81f2104ddf43195a4efdd15c72227", "checkout": "libretro-super/libretro-mednafen_ngp", "recipe": "generic-libretro-super-v1"},
     "mednafen_pce_fast": {"url": "https://github.com/libretro/beetle-pce-fast-libretro.git", "commit": "bebe2b13a840fbfd45cb501f5cd0efe01bdb1735", "checkout": "libretro-super/libretro-mednafen_pce_fast", "recipe": "generic-libretro-super-v1"},
     "mednafen_wswan": {"url": "https://github.com/libretro/beetle-wswan-libretro.git", "commit": "4b01295838ea89e3f1355bbe4cb5cf98aa6108cd", "checkout": "libretro-super/libretro-mednafen_wswan", "recipe": "generic-libretro-super-v1"},

@@ -85,7 +85,7 @@ Quick start:
 
 ```sh
 ./build-mlp1.sh                  # genesis_plus_gx vertical slice
-./build-mlp1.sh --stock-parity   # all 30 stock-parity cores
+./build-mlp1.sh --stock-parity   # all 31 stock-parity cores
 ./build-mlp1.sh --spruce-all     # build generic Spruce cores, report deferred
 ```
 
@@ -120,10 +120,14 @@ Outputs:
 - Probe-only dependency closure: `output/mlp1/tools/lib/`
 
 `--stock-parity` includes a few repo-owned special builders, including
-`easyrpg`, `fake08`, `flycastrophe`, `gpsp`, `mame`, `mgba`, `mupen64plus_next`,
+`arq_gba`, `easyrpg`, `fake08`, `flycastrophe`, `gpsp`, `mame`, `mgba`, `mupen64plus_next`,
 and `swanstation`, in addition to generic `libretro-super` cores. The gpSP lane
 checks out its pinned upstream commit and builds with `platform=arm64`, enabling
 the core's ARM64 dynamic recompiler.
+
+The arqGBA lane builds the pinned release and its `arqulators` submodule with
+CMake. `info/mlp1/arq_gba_libretro.info` is upstream's own file at that release;
+the build stops if the two differ, so copy it again when you move the pin.
 
 The mGBA lane builds from its own pinned checkout with CMake. Upstream deleted
 `Makefile.libretro`, so the `libretro-super` rule for this core no longer works;
