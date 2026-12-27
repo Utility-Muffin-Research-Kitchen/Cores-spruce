@@ -98,10 +98,10 @@ def init_git_repo(repo: Path, files: dict[str, str]) -> str:
 
 
 class ListsAndWiringTest(unittest.TestCase):
-    def test_stock_parity_lists_flycastrophe_with_30_cores(self) -> None:
+    def test_stock_parity_lists_flycastrophe_with_31_cores(self) -> None:
         cores = bash_array("STOCK_PARITY_CORES")
-        self.assertEqual(len(cores), 30)
-        self.assertEqual(len(set(cores)), 30)
+        self.assertEqual(len(cores), 31)
+        self.assertEqual(len(set(cores)), 31)
         self.assertIn("flycastrophe", cores)
         for removed in ("flycast", "flycast_fast_umrk", "yabasanshiro"):
             self.assertNotIn(removed, cores)
