@@ -34,6 +34,6 @@
     "puae2021": {"url": "https://github.com/libretro/libretro-uae.git", "commit": "6636d5f3fd4417f4e57ab9144fdba35b77fa3a40", "checkout": "libretro-super/libretro-puae2021", "recipe": "generic-libretro-super-v1"},
     "snes9x": {"url": "https://github.com/libretro/snes9x.git", "commit": "890b5d445538fe790aa3add3d5702c80f551e0ae", "checkout": "libretro-super/libretro-snes9x", "recipe": "generic-libretro-super-v1"},
     "stella2014": {"url": "https://github.com/libretro/stella2014-libretro.git", "commit": "4a7da82595d27b8df7af1ecb467a64b642a41bc9", "checkout": "libretro-super/libretro-stella2014", "recipe": "generic-libretro-super-v1"},
-    "swanstation": {"url": "https://github.com/libretro/swanstation.git", "commit": "7f69c199ed88d5723f71dd3a6e9c1b7a45b535a6", "checkout": "libretro-super/libretro-swanstation", "recipe": "swanstation-cmake-v1"}
+    "swanstation": {"url": "https://github.com/libretro/swanstation.git", "commit": "b3ba8349cb284da25ee05404818bfc533711fa47", "checkout": "libretro-super/libretro-swanstation", "recipe": "swanstation-cmake-v1"}
   }
 }

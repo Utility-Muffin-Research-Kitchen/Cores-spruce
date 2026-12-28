@@ -1,0 +1,36 @@
+diff --git a/src/libretro/CMakeLists.txt b/src/libretro/CMakeLists.txt
+index bcb349ae..879e1e4c 100644
+--- a/src/libretro/CMakeLists.txt
++++ b/src/libretro/CMakeLists.txt
+@@ -11,7 +11,7 @@ add_library(swanstation_libretro SHARED
+   libretro_options.h
+ )
+ 
+-target_link_libraries(swanstation_libretro PRIVATE core common libretro-common)
++target_link_libraries(swanstation_libretro PRIVATE core common libretro-common m)
+ 
+ # no lib prefix
+ set_target_properties(swanstation_libretro PROPERTIES PREFIX "")
+diff --git a/src/libretro/libretro_core_options.h b/src/libretro/libretro_core_options.h
+index 20f98955..99a97aea 100644
+--- a/src/libretro/libretro_core_options.h
++++ b/src/libretro/libretro_core_options.h
+@@ -282,7 +282,8 @@ struct retro_core_option_v2_definition option_defs_us[] = {
+   {"swanstation_GPU_Renderer",
+    "GPU Renderer",
+    NULL,
+-   "Which renderer to use to emulate the GPU.",
++   "Which renderer to use to emulate the GPU. Software is Leaf's default, for full speed and the right picture. "
++   "Upscaling and PGXP need OpenGL. Close the game and start it again after a change.",
+    NULL,
+    "enhancement",
+    {
+@@ -304,7 +305,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
+      {"Software", "Software"},
+      {NULL, NULL},
+    },
+-   "Auto"},
++   "Software"},
+   {"swanstation_GPU_ResolutionScale",
+    "Internal Resolution Scale",
+    NULL,
