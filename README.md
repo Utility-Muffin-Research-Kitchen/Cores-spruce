@@ -85,7 +85,7 @@ Quick start:
 
 ```sh
 ./build-mlp1.sh                  # genesis_plus_gx vertical slice
-./build-mlp1.sh --stock-parity   # all 32 stock-parity cores
+./build-mlp1.sh --stock-parity   # all 33 stock-parity cores
 ./build-mlp1.sh --spruce-all     # build generic Spruce cores, report deferred
 ```
 
@@ -120,15 +120,15 @@ Outputs:
 - Probe-only dependency closure: `output/mlp1/tools/lib/`
 
 `--stock-parity` includes a few repo-owned special builders, including
-`arq_gba`, `arq_n64`, `easyrpg`, `fake08`, `flycastrophe`, `gpsp`, `mame`, `mgba`, `mupen64plus_next`,
+`arq_gba`, `arq_n64`, `arq_psx`, `easyrpg`, `fake08`, `flycastrophe`, `gpsp`, `mame`, `mgba`, `mupen64plus_next`,
 and `swanstation`, in addition to generic `libretro-super` cores. The gpSP lane
 checks out its pinned upstream commit and builds with `platform=arm64`, enabling
 the core's ARM64 dynamic recompiler.
 
-The arqGBA and arqN64 lanes build their pinned commits and the `arqulators`
-submodule with CMake. `info/mlp1/arq_gba_libretro.info` and
-`info/mlp1/arq_n64_libretro.info` are upstream's own files at those commits; the
-build stops if they differ, so copy them again when you move a pin.
+The arqGBA, arqN64 and arqPSX lanes build their pinned commits and the
+`arqulators` submodule with CMake. Their `info/mlp1/arq_*_libretro.info` files are
+upstream's own at those commits; the build stops if they differ, so copy them
+again when you move a pin.
 `patches/mlp1/arq_n64.patch` starts arqN64 on Turbo and on Fast framebuffer
 effects, and puts N64 A and B on A and B, as Mupen64Plus Standalone has them. The
 core's GPU renderers need a RetroArch built with OpenGL ES 3.1 or later and the

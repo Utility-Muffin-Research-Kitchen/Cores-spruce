@@ -52,6 +52,7 @@ MLP1_BUILD_PROFILE="${MLP1_BUILD_PROFILE:-release}"
 STOCK_PARITY_CORES=(
     arq_gba
     arq_n64
+    arq_psx
     mednafen_ngp
     mednafen_pce_fast
     mednafen_wswan
@@ -1107,11 +1108,11 @@ build_mgba_core() {
 
 }
 
-# The Arqulation cores (arqGBA, arqN64) carry their shared code (arqulators) as
-# a submodule, which prepare_locked_core initializes at the commit the pinned
-# tree records. Their info files are upstream's own, copied to info/mlp1 because
-# libretro-super does not carry them, so refuse a copy that no longer matches
-# the pin.
+# The Arqulation cores (arqGBA, arqN64, arqPSX) carry their shared code
+# (arqulators) as a submodule, which prepare_locked_core initializes at the
+# commit the pinned tree records. Their info files are upstream's own, copied to
+# info/mlp1 because libretro-super does not carry them, so refuse a copy that no
+# longer matches the pin.
 build_arqulation_core() {
     local core="$1"
     local src_dir="$CORES_WORKDIR/src/$core"
@@ -1846,7 +1847,7 @@ core_build_lane() {
         gpsp)
             printf 'custom-arm64'
             ;;
-        arq_gba|arq_n64|mgba)
+        arq_gba|arq_n64|arq_psx|mgba)
             printf 'custom-cmake'
             ;;
         flycastrophe)
@@ -1864,7 +1865,7 @@ core_tuning_status() {
         mupen64plus_next)
             printf 'a55-pending-command-proof'
             ;;
-        arq_gba|arq_n64|gpsp)
+        arq_gba|arq_n64|arq_psx|gpsp)
             printf 'arm64-dynarec'
             ;;
         np2kai)
@@ -1934,7 +1935,7 @@ build_one_core() {
 
     local build_status=1
     case "$core" in
-        arq_gba|arq_n64)
+        arq_gba|arq_n64|arq_psx)
             build_arqulation_core "$core" && build_status=0
             ;;
         easyrpg)
