@@ -135,6 +135,12 @@ core's GPU renderers need a RetroArch built with OpenGL ES 3.1 or later and the
 `sdl-gl-shared-context` patch from `retroarch-builds`; without them it draws on
 the CPU and is too slow to play.
 
+`patches/mlp1/swanstation.patch` starts SwanStation on its Software renderer. On the
+RK3566 its OpenGL renderer can't hold full speed in some 3D games. The patch also
+links libm, which upstream's CMake build leaves out. A renderer that a player's
+card has saved stays as it is, and that includes `Auto`, upstream's default, which
+means OpenGL here.
+
 The mGBA lane builds from its own pinned checkout with CMake. Upstream deleted
 `Makefile.libretro`, so the `libretro-super` rule for this core no longer works;
 because that rule's failure is not fatal, the generic lane used to re-copy the
